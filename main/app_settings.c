@@ -3,6 +3,7 @@
 #include "bsp_display.h"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "i18n.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "ui_app.h"
@@ -12,16 +13,17 @@ static const char *TAG = "app_settings";
 static const char *NVS_NS = "reliquary";
 
 typedef struct {
-    const char *name;
-    uint32_t hex;
-    uint32_t tint_hex;
+    uint32_t dark_hex;
+    uint32_t dark_tint;
+    uint32_t light_hex;
+    uint32_t light_tint;
 } accent_preset_t;
 
 static const accent_preset_t ACCENT_PRESETS[APP_ACCENT_COUNT] = {
-    { "Teal",   0x5EEAD4, 0x163336 },
-    { "Gold",   0xF5B942, 0x332712 },
-    { "Coral",  0xFB7185, 0x361620 },
-    { "Astral", 0x818CF8, 0x1E1F3D },
+    { 0x5EEAD4, 0x163336, 0x0D9488, 0xCCFBF1 }, /* Teal */
+    { 0xF5B942, 0x332712, 0xD97706, 0xFEF3C7 }, /* Gold */
+    { 0xFB7185, 0x361620, 0xE11D48, 0xFFE4E6 }, /* Coral */
+    { 0x818CF8, 0x1E1F3D, 0x4F46E5, 0xE0E7FF }, /* Astral */
 };
 
 static const uint32_t AUTO_DIM_SECS[4] = { 0U, 30U, 60U, 120U };
@@ -32,6 +34,9 @@ static const app_settings_t DEFAULT_SETTINGS = {
     .accent_idx = 0,
     .sysmon_mode = SYSMON_MODE_BOTH,
     .auto_dim_idx = 0,
+    .dark_mode = 1,
+    .clock_theme = 0,
+    .language = 0,
 };
 
 static app_settings_t s_cfg;
@@ -46,15 +51,12 @@ static uint8_t clamp_step10(uint8_t pct) {
 static void validate_settings(app_settings_t *cfg) {
     cfg->backlight_pct = clamp_step10(cfg->backlight_pct);
     cfg->volume_pct = clamp_step10(cfg->volume_pct);
-    if (cfg->accent_idx >= APP_ACCENT_COUNT) {
-        cfg->accent_idx = 0;
-    }
-    if (cfg->sysmon_mode > SYSMON_MODE_BOTH) {
-        cfg->sysmon_mode = SYSMON_MODE_BOTH;
-    }
-    if (cfg->auto_dim_idx >= 4U) {
-        cfg->auto_dim_idx = 0;
-    }
+    if (cfg->accent_idx >= APP_ACCENT_COUNT) cfg->accent_idx = 0;
+    if (cfg->sysmon_mode > SYSMON_MODE_BOTH) cfg->sysmon_mode = SYSMON_MODE_BOTH;
+    if (cfg->auto_dim_idx >= 4U) cfg->auto_dim_idx = 0;
+    cfg->dark_mode = cfg->dark_mode ? 1U : 0U;
+    if (cfg->clock_theme >= APP_CLOCK_THEME_COUNT) cfg->clock_theme = 0;
+    if (cfg->language >= APP_LANG_COUNT) cfg->language = 0;
 }
 
 void app_settings_init(void) {
@@ -87,13 +89,16 @@ void app_settings_init(void) {
     if (nvs_get_u8(h, "accent", &val) == ESP_OK) s_cfg.accent_idx = val;
     if (nvs_get_u8(h, "sysmon", &val) == ESP_OK) s_cfg.sysmon_mode = val;
     if (nvs_get_u8(h, "dim", &val) == ESP_OK) s_cfg.auto_dim_idx = val;
+    if (nvs_get_u8(h, "dark", &val) == ESP_OK) s_cfg.dark_mode = val;
+    if (nvs_get_u8(h, "clkthm", &val) == ESP_OK) s_cfg.clock_theme = val;
+    if (nvs_get_u8(h, "lang", &val) == ESP_OK) s_cfg.language = val;
     nvs_close(h);
 
     validate_settings(&s_cfg);
-    ESP_LOGI(TAG, "Loaded settings: bl=%u%% vol=%u%% accent=%s sysmon=%u dim=%lus",
+    ESP_LOGI(TAG, "Loaded settings: bl=%u%% vol=%u%% dark=%u clk=%u lang=%u",
              (unsigned)s_cfg.backlight_pct, (unsigned)s_cfg.volume_pct,
-             app_settings_accent_name(s_cfg.accent_idx),
-             (unsigned)s_cfg.sysmon_mode, (unsigned long)app_settings_auto_dim_sec());
+             (unsigned)s_cfg.dark_mode, (unsigned)s_cfg.clock_theme,
+             (unsigned)s_cfg.language);
 }
 
 const app_settings_t *app_settings_get(void) {
@@ -124,20 +129,40 @@ void app_settings_set_auto_dim(uint8_t idx) {
     s_cfg.auto_dim_idx = (idx < 4U) ? idx : 0U;
 }
 
+void app_settings_set_dark_mode(bool dark) {
+    s_cfg.dark_mode = dark ? 1U : 0U;
+}
+
+void app_settings_set_clock_theme(uint8_t idx) {
+    s_cfg.clock_theme = (idx < APP_CLOCK_THEME_COUNT) ? idx : 0U;
+}
+
+void app_settings_set_language(uint8_t lang) {
+    s_cfg.language = (lang < APP_LANG_COUNT) ? lang : 0U;
+}
+
 uint32_t app_settings_auto_dim_sec(void) {
     return AUTO_DIM_SECS[s_cfg.auto_dim_idx < 4U ? s_cfg.auto_dim_idx : 0U];
 }
 
 uint32_t app_settings_accent_hex(void) {
-    return ACCENT_PRESETS[s_cfg.accent_idx < APP_ACCENT_COUNT ? s_cfg.accent_idx : 0U].hex;
+    const uint8_t idx = s_cfg.accent_idx < APP_ACCENT_COUNT ? s_cfg.accent_idx : 0U;
+    return s_cfg.dark_mode ? ACCENT_PRESETS[idx].dark_hex : ACCENT_PRESETS[idx].light_hex;
 }
 
 uint32_t app_settings_accent_tint_hex(void) {
-    return ACCENT_PRESETS[s_cfg.accent_idx < APP_ACCENT_COUNT ? s_cfg.accent_idx : 0U].tint_hex;
+    const uint8_t idx = s_cfg.accent_idx < APP_ACCENT_COUNT ? s_cfg.accent_idx : 0U;
+    return s_cfg.dark_mode ? ACCENT_PRESETS[idx].dark_tint : ACCENT_PRESETS[idx].light_tint;
 }
 
 const char *app_settings_accent_name(uint8_t idx) {
-    return ACCENT_PRESETS[idx < APP_ACCENT_COUNT ? idx : 0U].name;
+    static const str_id_t ids[APP_ACCENT_COUNT] = {
+        STR_ACCENT_TEAL,
+        STR_ACCENT_GOLD,
+        STR_ACCENT_CORAL,
+        STR_ACCENT_ASTRAL,
+    };
+    return i18n_str(ids[idx < APP_ACCENT_COUNT ? idx : 0U]);
 }
 
 void app_settings_save(void) {
@@ -153,6 +178,9 @@ void app_settings_save(void) {
     nvs_set_u8(h, "accent", s_cfg.accent_idx);
     nvs_set_u8(h, "sysmon", s_cfg.sysmon_mode);
     nvs_set_u8(h, "dim", s_cfg.auto_dim_idx);
+    nvs_set_u8(h, "dark", s_cfg.dark_mode);
+    nvs_set_u8(h, "clkthm", s_cfg.clock_theme);
+    nvs_set_u8(h, "lang", s_cfg.language);
     err = nvs_commit(h);
     nvs_close(h);
     if (err != ESP_OK) {

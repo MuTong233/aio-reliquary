@@ -1,6 +1,7 @@
 #include "ui_app.h"
 #include "ui_theme.h"
 #include "esp_timer.h"
+#include "i18n.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -53,14 +54,14 @@ static void refresh_display(void) {
     }
     if (s_state_lbl) {
         if (s_running) {
-            lv_label_set_text(s_state_lbl, "RUNNING · DBL LAP");
-            lv_obj_set_style_text_color(s_state_lbl, lv_color_hex(UI_GREEN), 0);
+            lv_label_set_text(s_state_lbl, i18n_str(STR_SW_RUNNING));
+            lv_obj_set_style_text_color(s_state_lbl, ui_green_color(), 0);
         } else if (ms > 0) {
-            lv_label_set_text(s_state_lbl, "PAUSED · DBL RESET");
-            lv_obj_set_style_text_color(s_state_lbl, lv_color_hex(UI_AMBER), 0);
+            lv_label_set_text(s_state_lbl, i18n_str(STR_SW_PAUSED));
+            lv_obj_set_style_text_color(s_state_lbl, ui_amber_color(), 0);
         } else {
-            lv_label_set_text(s_state_lbl, "READY · OK START");
-            lv_obj_set_style_text_color(s_state_lbl, lv_color_hex(UI_TEXT_SUB), 0);
+            lv_label_set_text(s_state_lbl, i18n_str(STR_SW_READY));
+            lv_obj_set_style_text_color(s_state_lbl, ui_text_sub_color(), 0);
         }
     }
 }
@@ -72,17 +73,18 @@ static void refresh_laps(void) {
         if (i < s_lap_count) {
             const uint32_t ms = s_laps_ms[s_lap_count - 1 - i];
             const uint32_t total_s = ms / 1000U;
-            lv_label_set_text_fmt(s_lap_lbls[i], "LAP %d    %02lu:%02lu.%lu",
+            lv_label_set_text_fmt(s_lap_lbls[i], "%s %d    %02lu:%02lu.%lu",
+                                  i18n_str(STR_SW_LAP),
                                   s_lap_count - i,
                                   (unsigned long)((total_s / 60U) % 100U),
                                   (unsigned long)(total_s % 60U),
                                   (unsigned long)((ms % 1000U) / 100U));
             lv_obj_set_style_text_color(
                 s_lap_lbls[i],
-                (i == 0) ? ui_accent_color() : lv_color_hex(UI_TEXT_BODY), 0);
+                (i == 0) ? ui_accent_color() : ui_text_body_color(), 0);
         } else if (i == 0 && s_lap_count == 0) {
-            lv_label_set_text(s_lap_lbls[0], "No laps recorded");
-            lv_obj_set_style_text_color(s_lap_lbls[0], lv_color_hex(UI_TEXT_DIM), 0);
+            lv_label_set_text(s_lap_lbls[0], i18n_str(STR_SW_NO_LAPS));
+            lv_obj_set_style_text_color(s_lap_lbls[0], ui_text_dim_color(), 0);
         } else {
             lv_label_set_text(s_lap_lbls[i], "");
         }
@@ -106,22 +108,22 @@ static void stopwatch_enter(lv_obj_t *viewport) {
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 2);
 
     s_mmss_lbl = lv_label_create(row);
-    lv_obj_set_style_text_font(s_mmss_lbl, &font_harmony_48, 0);
-    lv_obj_set_style_text_color(s_mmss_lbl, lv_color_hex(UI_TEXT), 0);
+    lv_obj_set_style_text_font(s_mmss_lbl, &font_sarasa_48, 0);
+    lv_obj_set_style_text_color(s_mmss_lbl, ui_text_color(), 0);
 
     s_tenth_lbl = lv_label_create(row);
-    lv_obj_set_style_text_font(s_tenth_lbl, &font_harmony_28, 0);
+    lv_obj_set_style_text_font(s_tenth_lbl, &font_sarasa_28, 0);
     lv_obj_set_style_pad_bottom(s_tenth_lbl, 6, 0);
 
     s_state_lbl = lv_label_create(hero);
-    lv_obj_set_style_text_font(s_state_lbl, &font_harmony_14, 0);
-    lv_obj_align(s_state_lbl, LV_ALIGN_BOTTOM_MID, 0, -14);
+    lv_obj_set_style_text_font(s_state_lbl, &font_sarasa_14, 0);
+    lv_obj_align(s_state_lbl, LV_ALIGN_BOTTOM_MID, 0, -12);
 
     lv_obj_t *track = lv_obj_create(hero);
     lv_obj_remove_style_all(track);
     lv_obj_set_size(track, 182, 5);
     lv_obj_set_style_radius(track, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(track, lv_color_hex(UI_TRACK), 0);
+    lv_obj_set_style_bg_color(track, ui_track_color(), 0);
     lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
     lv_obj_align(track, LV_ALIGN_BOTTOM_MID, 0, 0);
 
@@ -144,14 +146,14 @@ static void stopwatch_enter(lv_obj_t *viewport) {
 
     for (int i = 0; i < MAX_LAPS; i++) {
         lv_obj_t *lbl = lv_label_create(s_laps_list);
-        lv_obj_set_style_text_font(lbl, &font_harmony_14, 0);
+        lv_obj_set_style_text_font(lbl, &font_sarasa_14, 0);
         s_lap_lbls[i] = lbl;
     }
 
     lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, "OK Start/Pause · Dbl Lap");
-    lv_obj_set_style_text_font(hint, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(hint, lv_color_hex(UI_TEXT_DIM), 0);
+    lv_label_set_text(hint, i18n_str(STR_HINT_STOPWATCH));
+    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
 
     refresh_display();
@@ -159,7 +161,7 @@ static void stopwatch_enter(lv_obj_t *viewport) {
     if (s_running) {
         s_timer = lv_timer_create(sw_timer_cb, 50, NULL);
     }
-    ui_shell_set_footer_hint("OK Start/Pause · Hold Back");
+    ui_shell_set_footer_hint(i18n_str(STR_HINT_STOPWATCH));
 }
 
 static void stopwatch_exit(void) {
@@ -239,10 +241,10 @@ static void stopwatch_preview(char *buf, size_t len) {
 
 const ui_app_desc_t g_app_stopwatch = {
     .id = "stopwatch",
-    .title = "Stopwatch",
-    .subtitle = "Precision Timer",
+    .title_id = STR_APP_STOPWATCH,
+    .subtitle_id = STR_SUB_STOPWATCH,
     .icon = LV_SYMBOL_REFRESH,
-    .badge_color = 0x38BDF8,
+    .badge_color = 0x0EA5E9,
     .enter = stopwatch_enter,
     .exit = stopwatch_exit,
     .on_key = stopwatch_on_key,

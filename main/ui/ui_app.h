@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bsp_button.h"
+#include "i18n.h"
 #include "lvgl.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -8,8 +9,8 @@
 
 typedef struct {
     const char *id;
-    const char *title;
-    const char *subtitle;
+    str_id_t title_id;
+    str_id_t subtitle_id;
     const char *icon;
     uint32_t badge_color;
     void (*enter)(lv_obj_t *viewport);
@@ -23,6 +24,10 @@ extern const ui_app_desc_t g_app_calendar;
 extern const ui_app_desc_t g_app_recorder;
 extern const ui_app_desc_t g_app_gallery;
 extern const ui_app_desc_t g_app_stopwatch;
+extern const ui_app_desc_t g_app_countdown;
+extern const ui_app_desc_t g_app_dice;
+extern const ui_app_desc_t g_app_pong;
+extern const ui_app_desc_t g_app_totp;
 extern const ui_app_desc_t g_app_system;
 extern const ui_app_desc_t g_app_settings;
 
@@ -46,6 +51,7 @@ void ui_shell_tick_1s(void);
 void ui_shell_open_menu(void);
 void ui_shell_open_app(int app_idx);
 void ui_shell_go_back(void);
+void ui_shell_reload_view(void);
 void ui_shell_set_status_title(const char *text);
 void ui_shell_set_footer_hint(const char *text);
 void ui_shell_set_rec_indicator(bool active);

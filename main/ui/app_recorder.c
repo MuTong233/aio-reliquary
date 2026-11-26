@@ -6,6 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "i18n.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,7 +16,7 @@ static const char *TAG = "app_recorder";
 
 #define AUDIO_SAMPLE_HZ       16000U
 #define AUDIO_CHUNK_SAMPLES   512U
-#define AUDIO_REC_SAMPLES     ((AUDIO_SAMPLE_HZ * 5U) / 2U) /* 2.5s = 40000 samples = 80KB */
+#define AUDIO_REC_SAMPLES     ((AUDIO_SAMPLE_HZ * 5U) / 2U)
 #define AUDIO_STOP_MS         1500U
 #define VU_BAR_COUNT          12
 
@@ -56,8 +57,8 @@ static const int16_t SINE_LUT[64] = {
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static rec_ui_state_t s_ui = {
-    .status = "READY",
-    .detail = "No clip recorded",
+    .status = "",
+    .detail = "",
     .peak_pct = 0,
     .bar_color = 0x5EEAD4,
     .busy = false,
@@ -97,20 +98,20 @@ static void set_ui_state(const char *status, const char *detail,
 
 static void play_chime_worker(void) {
     if (!ui_is_audio_ready()) {
-        set_ui_state("AUDIO N/A", "ES8311 not ready", 0, UI_RED, false, false);
+        set_ui_state(i18n_str(STR_REC_AUDIO_NA), i18n_str(STR_REC_NO_DEVICE), 0, 0xDC2626, false, false);
         return;
     }
 
-    set_ui_state("CHIME", "C5 -> E5 -> G5", 20, app_settings_accent_hex(), true, false);
+    set_ui_state(i18n_str(STR_REC_CHIME), "C5 -> E5 -> G5", 20, app_settings_accent_hex(), true, false);
     if (bsp_audio_set_format(AUDIO_SAMPLE_HZ, 16, 1) != ESP_OK) {
-        set_ui_state("FORMAT ERR", "16kHz / 16b failed", 0, UI_RED, false, false);
+        set_ui_state("FORMAT ERR", "16kHz / 16b", 0, 0xDC2626, false, false);
         return;
     }
     bsp_audio_set_volume(app_settings_get()->volume_pct);
 
     int16_t *buf = malloc(AUDIO_CHUNK_SAMPLES * sizeof(int16_t));
     if (!buf) {
-        set_ui_state("NO MEMORY", "Chime alloc failed", 0, UI_RED, false, false);
+        set_ui_state("NO MEMORY", "Alloc failed", 0, 0xDC2626, false, false);
         return;
     }
 
@@ -123,7 +124,7 @@ static void play_chime_worker(void) {
         uint32_t phase = 0;
         uint32_t pos = 0;
 
-        set_ui_state("CHIME", "C5 -> E5 -> G5",
+        set_ui_state(i18n_str(STR_REC_CHIME), "C5 -> E5 -> G5",
                      (uint8_t)(35U + ni * 30U), app_settings_accent_hex(), true, false);
 
         while (pos < note_samples && !s_cancel) {
@@ -142,7 +143,7 @@ static void play_chime_worker(void) {
             }
             if (bsp_audio_write(buf, n * sizeof(int16_t)) != ESP_OK) {
                 free(buf);
-                set_ui_state("WRITE FAIL", "I2S TX error", 0, UI_RED, false, false);
+                set_ui_state("WRITE FAIL", "I2S TX", 0, 0xDC2626, false, false);
                 return;
             }
             pos += n;
@@ -153,25 +154,26 @@ static void play_chime_worker(void) {
     if (!s_cancel) {
         char detail[32];
         if (s_clip_samples > 0) {
-            snprintf(detail, sizeof(detail), "Clip %.1fs ready",
-                     (double)s_clip_samples / (double)AUDIO_SAMPLE_HZ);
+            const uint32_t tenths = (uint32_t)((s_clip_samples * 10U) / AUDIO_SAMPLE_HZ);
+            snprintf(detail, sizeof(detail), "%lu.%lus",
+                     (unsigned long)(tenths / 10U), (unsigned long)(tenths % 10U));
         } else {
-            snprintf(detail, sizeof(detail), "Chime complete");
+            snprintf(detail, sizeof(detail), "C5 -> E5 -> G5");
         }
-        set_ui_state("READY", detail, 0, UI_GREEN, false, false);
+        set_ui_state(i18n_str(STR_REC_READY), detail, 0, 0x16A34A, false, false);
     }
 }
 
 static void record_worker(void) {
     if (!ui_is_audio_ready()) {
-        set_ui_state("AUDIO N/A", "ES8311 not ready", 0, UI_RED, false, false);
+        set_ui_state(i18n_str(STR_REC_AUDIO_NA), i18n_str(STR_REC_NO_DEVICE), 0, 0xDC2626, false, false);
         return;
     }
 
     s_stop_rec = false;
-    set_ui_state("RECORDING", "0.0s / 2.5s", 0, UI_RED, true, true);
+    set_ui_state(i18n_str(STR_REC_RECORDING), "0.0s / 2.5s", 0, 0xDC2626, true, true);
     if (bsp_audio_set_format(AUDIO_SAMPLE_HZ, 16, 1) != ESP_OK) {
-        set_ui_state("FORMAT ERR", "16kHz / 16b failed", 0, UI_RED, false, false);
+        set_ui_state("FORMAT ERR", "16kHz / 16b", 0, 0xDC2626, false, false);
         return;
     }
 
@@ -180,7 +182,7 @@ static void record_worker(void) {
         if (!s_clip_buf) {
             ESP_LOGE(TAG, "Failed to allocate 80KB record buffer");
             s_clip_samples = 0;
-            set_ui_state("NO MEMORY", "80 KB alloc failed", 0, UI_RED, false, false);
+            set_ui_state("NO MEMORY", "80 KB", 0, 0xDC2626, false, false);
             return;
         }
     }
@@ -192,7 +194,7 @@ static void record_worker(void) {
         if (n > AUDIO_CHUNK_SAMPLES) n = AUDIO_CHUNK_SAMPLES;
         if (bsp_audio_read(s_clip_buf + got, n * sizeof(int16_t)) != ESP_OK) {
             if (!s_cancel) {
-                set_ui_state("REC FAIL", "I2S RX error", 0, UI_RED, false, false);
+                set_ui_state("REC FAIL", "I2S RX", 0, 0xDC2626, false, false);
             }
             return;
         }
@@ -206,16 +208,16 @@ static void record_worker(void) {
         uint32_t pct = (uint32_t)((peak * 100) / 32767);
         if (pct > 100U) pct = 100U;
 
-        uint32_t color = UI_GREEN;
-        if (pct >= 80U) color = UI_RED;
-        else if (pct >= 50U) color = UI_AMBER;
+        uint32_t color = 0x22C55E;
+        if (pct >= 80U) color = 0xEF4444;
+        else if (pct >= 50U) color = 0xF59E0B;
 
         got += n;
         const uint32_t tenths = (uint32_t)((got * 10U) / AUDIO_SAMPLE_HZ);
         char detail[32];
         snprintf(detail, sizeof(detail), "%lu.%lus / 2.5s",
                  (unsigned long)(tenths / 10U), (unsigned long)(tenths % 10U));
-        set_ui_state("RECORDING", detail, (uint8_t)pct, color, true, true);
+        set_ui_state(i18n_str(STR_REC_RECORDING), detail, (uint8_t)pct, color, true, true);
     }
 
     if (s_cancel) return;
@@ -223,24 +225,24 @@ static void record_worker(void) {
     s_clip_samples = got;
     const uint32_t tenths = (uint32_t)((got * 10U) / AUDIO_SAMPLE_HZ);
     char detail[32];
-    snprintf(detail, sizeof(detail), "Saved %lu.%lus clip",
+    snprintf(detail, sizeof(detail), "%lu.%lus",
              (unsigned long)(tenths / 10U), (unsigned long)(tenths % 10U));
-    set_ui_state("SAVED", detail, 0, UI_GREEN, false, false);
+    set_ui_state(i18n_str(STR_REC_SAVED), detail, 0, 0x22C55E, false, false);
 }
 
 static void play_clip_worker(void) {
     if (!ui_is_audio_ready()) {
-        set_ui_state("AUDIO N/A", "ES8311 not ready", 0, UI_RED, false, false);
+        set_ui_state(i18n_str(STR_REC_AUDIO_NA), i18n_str(STR_REC_NO_DEVICE), 0, 0xDC2626, false, false);
         return;
     }
     if (!s_clip_buf || s_clip_samples == 0) {
-        set_ui_state("EMPTY", "Record a clip first", 0, UI_AMBER, false, false);
+        set_ui_state(i18n_str(STR_REC_EMPTY), i18n_str(STR_REC_RECORD_FIRST), 0, 0xD97706, false, false);
         return;
     }
 
-    set_ui_state("PLAYING", "0%", 0, app_settings_accent_hex(), true, false);
+    set_ui_state(i18n_str(STR_REC_PLAYING), "0%", 0, app_settings_accent_hex(), true, false);
     if (bsp_audio_set_format(AUDIO_SAMPLE_HZ, 16, 1) != ESP_OK) {
-        set_ui_state("FORMAT ERR", "16kHz / 16b failed", 0, UI_RED, false, false);
+        set_ui_state("FORMAT ERR", "16kHz / 16b", 0, 0xDC2626, false, false);
         return;
     }
     bsp_audio_set_volume(app_settings_get()->volume_pct);
@@ -250,7 +252,7 @@ static void play_clip_worker(void) {
         size_t n = s_clip_samples - played;
         if (n > AUDIO_CHUNK_SAMPLES) n = AUDIO_CHUNK_SAMPLES;
         if (bsp_audio_write(s_clip_buf + played, n * sizeof(int16_t)) != ESP_OK) {
-            set_ui_state("PLAY FAIL", "I2S TX error", 0, UI_RED, false, false);
+            set_ui_state("PLAY FAIL", "I2S TX", 0, 0xDC2626, false, false);
             return;
         }
 
@@ -266,16 +268,16 @@ static void play_clip_worker(void) {
         played += n;
         const uint8_t prog = (uint8_t)((played * 100U) / s_clip_samples);
         char detail[32];
-        snprintf(detail, sizeof(detail), "Playback %u%%", (unsigned)prog);
-        set_ui_state("PLAYING", detail, (uint8_t)vu, app_settings_accent_hex(), true, false);
+        snprintf(detail, sizeof(detail), "%u%%", (unsigned)prog);
+        set_ui_state(i18n_str(STR_REC_PLAYING), detail, (uint8_t)vu, app_settings_accent_hex(), true, false);
     }
 
     if (!s_cancel) {
         const uint32_t tenths = (uint32_t)((s_clip_samples * 10U) / AUDIO_SAMPLE_HZ);
         char detail[32];
-        snprintf(detail, sizeof(detail), "Clip %lu.%lus ready",
+        snprintf(detail, sizeof(detail), "%lu.%lus",
                  (unsigned long)(tenths / 10U), (unsigned long)(tenths % 10U));
-        set_ui_state("READY", detail, 0, UI_GREEN, false, false);
+        set_ui_state(i18n_str(STR_REC_READY), detail, 0, 0x22C55E, false, false);
     }
 }
 
@@ -296,18 +298,20 @@ static void audio_worker(void *arg) {
 static void refresh_pills(void) {
     const lv_color_t accent = ui_accent_color();
     if (s_pill_lbls[ACT_VOL]) {
-        lv_label_set_text_fmt(s_pill_lbls[ACT_VOL], s_vol_edit ? "VOL %u%%*" : "VOL %u%%",
+        lv_label_set_text_fmt(s_pill_lbls[ACT_VOL],
+                              s_vol_edit ? "%s %u%%*" : "%s %u%%",
+                              i18n_str(STR_HOME_VOL),
                               (unsigned)app_settings_get()->volume_pct);
     }
     for (int i = 0; i < ACT_COUNT; i++) {
         if (!s_pills[i]) continue;
         const bool sel = (i == (int)s_sel_act);
-        lv_obj_set_style_bg_color(s_pills[i], lv_color_hex(sel ? UI_CARD_SEL : UI_CARD), 0);
-        lv_obj_set_style_border_color(s_pills[i], sel ? accent : lv_color_hex(UI_BORDER), 0);
+        lv_obj_set_style_bg_color(s_pills[i], sel ? ui_card_sel_color() : ui_card_color(), 0);
+        lv_obj_set_style_border_color(s_pills[i], sel ? accent : ui_border_color(), 0);
         if (s_pill_lbls[i]) {
             lv_obj_set_style_text_color(
                 s_pill_lbls[i],
-                sel ? accent : lv_color_hex(UI_TEXT_BODY), 0);
+                sel ? accent : ui_text_body_color(), 0);
         }
     }
 }
@@ -325,7 +329,7 @@ static void recorder_ui_timer_cb(lv_timer_t *timer) {
         lv_label_set_text(s_status_lbl, snap.status);
         lv_obj_set_style_text_color(
             s_status_lbl,
-            snap.recording ? lv_color_hex(UI_RED) : lv_color_hex(UI_TEXT), 0);
+            snap.recording ? ui_red_color() : ui_text_color(), 0);
     }
     if (s_detail_lbl) {
         lv_label_set_text(s_detail_lbl, snap.detail);
@@ -348,7 +352,7 @@ static void recorder_ui_timer_cb(lv_timer_t *timer) {
         lv_obj_set_height(s_bars[i], h);
         lv_obj_set_style_bg_color(
             s_bars[i],
-            snap.busy ? lv_color_hex(snap.bar_color) : lv_color_hex(UI_TRACK), 0);
+            snap.busy ? lv_color_hex(snap.bar_color) : ui_track_color(), 0);
     }
 }
 
@@ -358,21 +362,23 @@ static void recorder_enter(lv_obj_t *viewport) {
     for (int i = 0; i < VU_BAR_COUNT; i++) s_hist[i] = 6U;
 
     if (ui_is_audio_ready()) {
-        set_ui_state("READY", "Select action below", 0, app_settings_accent_hex(), false, false);
+        set_ui_state(i18n_str(STR_REC_READY), i18n_str(STR_REC_SELECT_ACTION),
+                     0, app_settings_accent_hex(), false, false);
     } else {
-        set_ui_state("AUDIO N/A", "ES8311 not detected", 0, UI_RED, false, false);
+        set_ui_state(i18n_str(STR_REC_AUDIO_NA), i18n_str(STR_REC_NO_DEVICE),
+                     0, 0xDC2626, false, false);
     }
 
     lv_obj_t *vu_card = ui_create_card(viewport, 206, 114, 14, 12);
     lv_obj_align(vu_card, LV_ALIGN_TOP_MID, 0, 10);
 
     s_status_lbl = lv_label_create(vu_card);
-    lv_obj_set_style_text_font(s_status_lbl, &font_harmony_18, 0);
+    lv_obj_set_style_text_font(s_status_lbl, &font_sarasa_18, 0);
     lv_obj_align(s_status_lbl, LV_ALIGN_TOP_LEFT, 0, 0);
 
     s_detail_lbl = lv_label_create(vu_card);
-    lv_obj_set_style_text_font(s_detail_lbl, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(s_detail_lbl, lv_color_hex(UI_TEXT_SUB), 0);
+    lv_obj_set_style_text_font(s_detail_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_detail_lbl, ui_text_sub_color(), 0);
     lv_obj_align(s_detail_lbl, LV_ALIGN_TOP_LEFT, 0, 24);
 
     lv_obj_t *wave_box = lv_obj_create(vu_card);
@@ -391,7 +397,12 @@ static void recorder_enter(lv_obj_t *viewport) {
         s_bars[i] = bar;
     }
 
-    static const char *labels[ACT_COUNT] = {"● REC", "▶ PLAY", "♪ CHIME", "VOL 75%"};
+    const char *labels[ACT_COUNT] = {
+        i18n_str(STR_REC_ACT_REC),
+        i18n_str(STR_REC_ACT_PLAY),
+        i18n_str(STR_REC_ACT_CHIME),
+        "",
+    };
     for (int i = 0; i < ACT_COUNT; i++) {
         const int col = i % 2;
         const int row = i / 2;
@@ -399,16 +410,16 @@ static void recorder_enter(lv_obj_t *viewport) {
         lv_obj_set_pos(pill, 17 + col * 107, 134 + row * 44);
         lv_obj_t *lbl = lv_label_create(pill);
         lv_label_set_text(lbl, labels[i]);
-        lv_obj_set_style_text_font(lbl, &font_harmony_14, 0);
+        lv_obj_set_style_text_font(lbl, &font_sarasa_14, 0);
         lv_obj_center(lbl);
         s_pills[i] = pill;
         s_pill_lbls[i] = lbl;
     }
 
     lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, "UP/DN Select · OK Run");
-    lv_obj_set_style_text_font(hint, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(hint, lv_color_hex(UI_TEXT_DIM), 0);
+    lv_label_set_text(hint, i18n_str(STR_HINT_RECORDER));
+    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
 
     refresh_pills();
@@ -424,11 +435,11 @@ static void recorder_enter(lv_obj_t *viewport) {
                 s_stopped = NULL;
             }
             s_task = NULL;
-            set_ui_state("WORKER ERR", "Task alloc failed", 0, UI_RED, false, false);
+            set_ui_state("WORKER ERR", "Task alloc", 0, 0xDC2626, false, false);
         }
     }
 
-    ui_shell_set_footer_hint("UP/DN Select · Hold Back");
+    ui_shell_set_footer_hint(i18n_str(STR_HINT_RECORDER));
 }
 
 static void recorder_exit(void) {
@@ -528,16 +539,17 @@ static void recorder_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
 
 static void recorder_preview(char *buf, size_t len) {
     if (ui_is_audio_ready()) {
-        snprintf(buf, len, "VOL %u%%", (unsigned)app_settings_get()->volume_pct);
+        snprintf(buf, len, "%s %u%%", i18n_str(STR_HOME_VOL),
+                 (unsigned)app_settings_get()->volume_pct);
     } else {
-        snprintf(buf, len, "N/A");
+        snprintf(buf, len, "%s", i18n_str(STR_HOME_NA));
     }
 }
 
 const ui_app_desc_t g_app_recorder = {
     .id = "recorder",
-    .title = "Recorder",
-    .subtitle = "2.5s Voice & Chime",
+    .title_id = STR_APP_RECORDER,
+    .subtitle_id = STR_SUB_RECORDER,
     .icon = LV_SYMBOL_AUDIO,
     .badge_color = 0xFB7185,
     .enter = recorder_enter,

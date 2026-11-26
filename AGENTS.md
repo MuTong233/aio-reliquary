@@ -36,15 +36,18 @@
 
 ## Software Architecture & UI Invariants
 
-- **Layer split**: Reusable drivers stay in `components/bsp/`; app services and UI live in `main/` (`main.c`, `app_settings.c`, `rtc_clock.c`, `battery_service.c`, `sys_stats.c`, `ui/ui_shell.c`, `ui/ui_home.c`, `ui/ui_menu.c`, `ui/app_*.c`).
-- **LVGL 9.6.0 & Sysmon**: `CONFIG_LV_USE_BUILTIN_MALLOC=y` (`49152` B) enables `LV_USE_SYSMON` (`PERF` + `MEM` monitors ON by default in the bottom `y=286..320` safe strip). Use `lv_obj_set_hidden()`, `lv_obj_set_scrollable()`, and `lv_obj_set_clickable()` instead of deprecated `lv_obj_add_flag()` / `lv_obj_clear_flag()`.
+- **Layer split**: Reusable drivers stay in `components/bsp/`; app services and UI live in `main/` (`main.c`, `app_settings.c`, `i18n.c`, `totp_core.c`, `rtc_clock.c`, `battery_service.c`, `sys_stats.c`, `ui/ui_shell.c`, `ui/ui_home.c`, `ui/ui_menu.c`, `ui/app_*.c`).
+- **LVGL 9.6.0 & Sysmon**: `CONFIG_LV_USE_BUILTIN_MALLOC=y` (`90112` B) enables `LV_USE_SYSMON` (`PERF` + `MEM` monitors ON by default in the bottom `y=286..320` safe strip). Use `lv_obj_set_hidden()`, `lv_obj_set_scrollable()`, and `lv_obj_set_clickable()` instead of deprecated `lv_obj_add_flag()` / `lv_obj_clear_flag()`.
+- **Themes & i18n**: Supports global Dark/Light mode, 4 accents, 4 Home clock themes (`Minimal`, `Big Digital`, `Analog`, `Orbital`), and EN / ZH-CN / JA via `main/i18n.c`. Always use `ui_*_color()` helpers instead of hardcoded dark colors.
 - **Concurrency & lifecycle**:
   - LVGL is not thread-safe; hold `bsp_lvgl_lock()` outside the LVGL task.
   - Button callbacks run in `esp_timer` and must only enqueue messages.
   - On view/app `exit()`, delete all `lv_timer_t` / `lv_anim_t` objects and stop worker tasks (via cancel flag + semaphore handshake) before deleting UI objects or freeing audio buffers. Free canvas pixel buffers in `LV_EVENT_DELETE` so slide-out animations stay valid.
-- **Fonts**:
-  - `font_harmony_14/18/28`: ASCII + `° ± · × – — • … →` (no CJK/Chinese glyphs).
-  - `font_harmony_48`: **ONLY** `' '`, `'%'`, `'-'`, `'0'..'9'`, `':'` — never put letters or `'.'` in `font_harmony_48` labels.
+- **Fonts (Sarasa UI SC)**:
+  - `font_sarasa_14` & `font_sarasa_18`: ASCII + `EXTRA_CODEPOINTS` + all UTF-8 glyphs scanned from `main/i18n.c` (EN, Simplified Chinese, Japanese). Re-run `tools/gen_font.py --scan-files main/i18n.c` whenever adding new CJK/Kana strings.
+  - `font_sarasa_28`: ASCII + `EXTRA_CODEPOINTS`.
+  - `font_sarasa_48`: **ONLY** `' '`, `'%'`, `'-'`, `'0'..'9'`, `':'`, `'.'` — never put letters in `font_sarasa_48` labels.
+  - `font_sarasa_64`: **ONLY** `' '`, `'0'..'9'`, `':'`.
   - `LV_SYMBOL_*` icons must use `&lv_font_montserrat_14`.
 
 ## Reporting

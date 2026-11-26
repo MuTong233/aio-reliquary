@@ -1,5 +1,6 @@
 #include "ui_app.h"
 #include "ui_theme.h"
+#include "i18n.h"
 #include <stdio.h>
 
 static const ui_app_desc_t *const APPS[] = {
@@ -7,6 +8,10 @@ static const ui_app_desc_t *const APPS[] = {
     &g_app_recorder,
     &g_app_gallery,
     &g_app_stopwatch,
+    &g_app_countdown,
+    &g_app_dice,
+    &g_app_pong,
+    &g_app_totp,
     &g_app_system,
     &g_app_settings,
 };
@@ -18,9 +23,21 @@ static const ui_app_desc_t *const APPS[] = {
 #define LIST_PAD_TOP   10
 #define LIST_PAD_BOT   14
 #define RAIL_H         180
-#define THUMB_H        36
+#define THUMB_H        30
 
 static int s_selected = 0;
+
+static bool s_styles_inited = false;
+static lv_style_t s_st_card;
+static lv_style_t s_st_card_sel;
+static lv_style_t s_st_bar;
+static lv_style_t s_st_bar_sel;
+static lv_style_t s_st_title;
+static lv_style_t s_st_title_sel;
+static lv_style_t s_st_prev;
+static lv_style_t s_st_prev_sel;
+static lv_style_t s_st_chev;
+static lv_style_t s_st_chev_sel;
 
 static lv_obj_t *s_list;
 static lv_obj_t *s_cards[APP_COUNT];
@@ -38,6 +55,50 @@ static void anim_y_cb(void *obj, int32_t y) {
     lv_obj_set_y((lv_obj_t *)obj, y);
 }
 
+static void sync_menu_styles(void) {
+    if (!s_styles_inited) {
+        lv_style_init(&s_st_card);
+        lv_style_init(&s_st_card_sel);
+        lv_style_init(&s_st_bar);
+        lv_style_init(&s_st_bar_sel);
+        lv_style_init(&s_st_title);
+        lv_style_init(&s_st_title_sel);
+        lv_style_init(&s_st_prev);
+        lv_style_init(&s_st_prev_sel);
+        lv_style_init(&s_st_chev);
+        lv_style_init(&s_st_chev_sel);
+        s_styles_inited = true;
+    }
+
+    const lv_color_t accent = ui_accent_color();
+
+    lv_style_set_radius(&s_st_card, 12);
+    lv_style_set_bg_opa(&s_st_card, LV_OPA_COVER);
+    lv_style_set_bg_color(&s_st_card, ui_card_color());
+    lv_style_set_border_width(&s_st_card, 1);
+    lv_style_set_border_color(&s_st_card, ui_border_color());
+
+    lv_style_set_bg_color(&s_st_card_sel, ui_card_sel_color());
+    lv_style_set_border_color(&s_st_card_sel, accent);
+
+    lv_style_set_radius(&s_st_bar, 2);
+    lv_style_set_bg_opa(&s_st_bar, LV_OPA_TRANSP);
+    lv_style_set_bg_color(&s_st_bar, accent);
+    lv_style_set_bg_opa(&s_st_bar_sel, LV_OPA_COVER);
+
+    lv_style_set_text_font(&s_st_title, &font_sarasa_18);
+    lv_style_set_text_color(&s_st_title, ui_text_body_color());
+    lv_style_set_text_color(&s_st_title_sel, ui_text_color());
+
+    lv_style_set_text_font(&s_st_prev, &font_sarasa_14);
+    lv_style_set_text_color(&s_st_prev, ui_text_sub_color());
+    lv_style_set_text_color(&s_st_prev_sel, accent);
+
+    lv_style_set_text_font(&s_st_chev, &font_sarasa_14);
+    lv_style_set_text_color(&s_st_chev, ui_text_dim_color());
+    lv_style_set_text_color(&s_st_chev_sel, accent);
+}
+
 int ui_menu_app_count(void) {
     return APP_COUNT;
 }
@@ -48,14 +109,14 @@ const ui_app_desc_t *ui_menu_get_app(int idx) {
 }
 
 static void refresh_previews(void) {
-    char buf[28];
+    char buf[32];
     for (int i = 0; i < APP_COUNT; i++) {
         if (!s_previews[i]) continue;
         buf[0] = '\0';
         if (APPS[i]->preview) {
             APPS[i]->preview(buf, sizeof(buf));
-        } else if (APPS[i]->subtitle) {
-            snprintf(buf, sizeof(buf), "%s", APPS[i]->subtitle);
+        } else {
+            snprintf(buf, sizeof(buf), "%s", i18n_str(APPS[i]->subtitle_id));
         }
         lv_label_set_text(s_previews[i], buf);
     }
@@ -69,13 +130,11 @@ static void update_selection(bool animate) {
         const bool sel = (i == s_selected);
         const int32_t target_h = sel ? CARD_H_SEL : CARD_H_IDLE;
 
-        lv_obj_set_style_bg_color(s_cards[i], lv_color_hex(sel ? UI_CARD_SEL : UI_CARD), 0);
-        lv_obj_set_style_border_color(s_cards[i], sel ? accent : lv_color_hex(UI_BORDER), 0);
-        lv_obj_set_style_bg_color(s_bars[i], accent, 0);
-        lv_obj_set_style_bg_opa(s_bars[i], sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_text_color(s_titles[i], lv_color_hex(sel ? UI_TEXT : UI_TEXT_BODY), 0);
-        lv_obj_set_style_text_color(s_previews[i], sel ? accent : lv_color_hex(UI_TEXT_SUB), 0);
-        lv_obj_set_style_text_color(s_chevrons[i], sel ? accent : lv_color_hex(UI_TEXT_DIM), 0);
+        lv_obj_set_state(s_cards[i], LV_STATE_CHECKED, sel);
+        lv_obj_set_state(s_bars[i], LV_STATE_CHECKED, sel);
+        lv_obj_set_state(s_titles[i], LV_STATE_CHECKED, sel);
+        lv_obj_set_state(s_previews[i], LV_STATE_CHECKED, sel);
+        lv_obj_set_state(s_chevrons[i], LV_STATE_CHECKED, sel);
 
         lv_anim_delete(s_cards[i], anim_h_cb);
         if (animate) {
@@ -125,6 +184,8 @@ static void update_selection(bool animate) {
 }
 
 void ui_menu_enter(lv_obj_t *viewport) {
+    sync_menu_styles();
+
     s_list = lv_obj_create(viewport);
     lv_obj_remove_style_all(s_list);
     lv_obj_set_size(s_list, 228, UI_VIEWPORT_H);
@@ -139,34 +200,41 @@ void ui_menu_enter(lv_obj_t *viewport) {
     lv_obj_set_scrollable(s_list, true);
 
     for (int i = 0; i < APP_COUNT; i++) {
-        lv_obj_t *card = ui_create_card(s_list, 202, CARD_H_IDLE, 12, 0);
-        lv_obj_set_style_border_width(card, 1, 0);
+        lv_obj_t *card = lv_obj_create(s_list);
+        lv_obj_remove_style_all(card);
+        lv_obj_set_size(card, 202, CARD_H_IDLE);
+        lv_obj_set_scrollbar_mode(card, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_scrollable(card, false);
+        lv_obj_add_style(card, &s_st_card, 0);
+        lv_obj_add_style(card, &s_st_card_sel, LV_STATE_CHECKED);
 
         lv_obj_t *bar = lv_obj_create(card);
         lv_obj_remove_style_all(bar);
         lv_obj_set_size(bar, 3, 26);
-        lv_obj_set_style_radius(bar, 2, 0);
         lv_obj_align(bar, LV_ALIGN_LEFT_MID, 6, 0);
+        lv_obj_add_style(bar, &s_st_bar, 0);
+        lv_obj_add_style(bar, &s_st_bar_sel, LV_STATE_CHECKED);
 
-        const uint32_t col = APPS[i]->badge_color;
-        const uint32_t bg_tint = ((col >> 3) & 0x1F1F1FU) | 0x0E121CU;
-        lv_obj_t *badge = ui_create_icon_badge(card, APPS[i]->icon, col, bg_tint, 32);
+        lv_obj_t *badge = ui_create_icon_badge(card, APPS[i]->icon, APPS[i]->badge_color, 32);
         lv_obj_align(badge, LV_ALIGN_LEFT_MID, 14, 0);
 
         lv_obj_t *title = lv_label_create(card);
-        lv_label_set_text(title, APPS[i]->title);
-        lv_obj_set_style_text_font(title, &font_harmony_18, 0);
-        lv_obj_align(title, LV_ALIGN_TOP_LEFT, 54, 7);
+        lv_label_set_text(title, i18n_str(APPS[i]->title_id));
+        lv_obj_align(title, LV_ALIGN_TOP_LEFT, 54, 6);
+        lv_obj_add_style(title, &s_st_title, 0);
+        lv_obj_add_style(title, &s_st_title_sel, LV_STATE_CHECKED);
 
         lv_obj_t *prev = lv_label_create(card);
         lv_label_set_text(prev, "");
-        lv_obj_set_style_text_font(prev, &font_harmony_14, 0);
-        lv_obj_align(prev, LV_ALIGN_BOTTOM_LEFT, 54, -7);
+        lv_obj_align(prev, LV_ALIGN_BOTTOM_LEFT, 54, -6);
+        lv_obj_add_style(prev, &s_st_prev, 0);
+        lv_obj_add_style(prev, &s_st_prev_sel, LV_STATE_CHECKED);
 
         lv_obj_t *chev = lv_label_create(card);
         lv_label_set_text(chev, "→");
-        lv_obj_set_style_text_font(chev, &font_harmony_14, 0);
         lv_obj_align(chev, LV_ALIGN_RIGHT_MID, -10, 0);
+        lv_obj_add_style(chev, &s_st_chev, 0);
+        lv_obj_add_style(chev, &s_st_chev_sel, LV_STATE_CHECKED);
 
         s_cards[i] = card;
         s_bars[i] = bar;
@@ -179,7 +247,7 @@ void ui_menu_enter(lv_obj_t *viewport) {
     lv_obj_remove_style_all(rail);
     lv_obj_set_size(rail, 3, RAIL_H);
     lv_obj_set_style_radius(rail, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(rail, lv_color_hex(UI_TRACK), 0);
+    lv_obj_set_style_bg_color(rail, ui_track_color(), 0);
     lv_obj_set_style_bg_opa(rail, LV_OPA_COVER, 0);
     lv_obj_align(rail, LV_ALIGN_RIGHT_MID, -5, 0);
 

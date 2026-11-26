@@ -9,17 +9,21 @@ Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Pa
   - Clipped center viewport (`240×246`) with smooth horizontal slide transitions between the Home Screen, App Menu, and active applications.
   - Bottom `240×34` strip dedicated to LVGL's built-in **Sysmon** overlay (`PERF` FPS/CPU% + `MEM` heap/fragmentation) when enabled, or contextual button hints when Sysmon is off.
 - **Scrollable Multi-Page Home Screen** (`main/ui/ui_home.c`):
-  - **Page 1 — Clockface**: `HH:MM` + pulsing colon, `:SS`, date pill, animated 60 s progress bar, and quick-glance status strip.
+  - **Page 1 — Clockface (4 Themes)**: `Minimal`, `Big Digital`, `Analog` (simulated dial + 3 hands), and `Orbital` (concentric dual rings). Double-click `OK` on Page 1 to cycle themes live.
   - **Page 2 — Desk Calendar**: Large day number, weekday/month, 7-day week strip highlighting today, and month progress bar.
   - **Page 3 — System Vitals**: Dual LVGL arc gauges for CPU % and free heap KB, plus FPS, tasks, DMA max block, and uptime.
   - **Page 4 — Power & Audio Glance**: CW2017 battery SOC arc gauge with mV readout alongside CW2017 and ES8311 status tiles.
-- **Scrollable Animated Application Menu & 6 Apps** (`main/ui/ui_menu.c`):
+- **Scrollable Animated Application Menu & 10 Apps** (`main/ui/ui_menu.c`):
   - **Calendar** (`app_calendar.c`): Interactive monthly `lv_calendar` grid with month stepping and quick jump to today.
   - **Recorder** (`app_recorder.c`): 12-bar live VU visualizer, 2.5 s 16 kHz ES8311 microphone recording with session playback, C5→E5→G5 test chime, and inline volume control.
   - **Gallery** (`app_gallery.c`): `160×128` RGB565 `lv_canvas` featuring 5 procedural artworks (Aurora Wave, Mandelbrot Relic, Sunset Grid, Starfield Warp, Color Calibration) with live animation/slideshow toggle.
   - **Stopwatch** (`app_stopwatch.c`): Microsecond-accurate `esp_timer` `MM:SS.d` timer, start/pause, up to 4 laps, and scrollable lap list.
+  - **Countdown** (`app_countdown.c`): Preset focus timer (`1m–25m`) with arc ring and ES8311 alarm chime.
+  - **Dice** (`app_dice.c`): Visual d6 pip die + multi-die polyhedral roller (`d4`–`d100`, `1–4` dice) with roll animation and history.
+  - **Pong** (`app_pong.c`): Low-latency arcade Pong vs CPU (`UP`/`DOWN` hold paddle control, first to 7).
+  - **TOTP 2FA** (`app_totp.c`): RFC 6238 SHA-1 6-digit authenticator demo with 30 s countdown bar.
   - **System** (`app_system.c`): 4 scrollable telemetry & diagnostic cards (Perf & Memory, CW2017 Battery, Live GPIO0 Button ADC Monitor, and Render Benchmark).
-  - **Settings** (`app_settings.c`): NVS-persisted configuration for Brightness (`10–100%`), Volume (`10–100%`), Accent Theme (`Teal` / `Gold` / `Coral` / `Astral`), Sysmon Overlay (`Both` / `Perf` / `Off`), Time (`HH:MM`), Date (`YYYY-MM-DD`), Auto-Dim (`Off` / `30s` / `60s` / `120s`), and Reset Defaults.
+  - **Settings** (`app_settings.c`): NVS-persisted configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, and Reset Defaults.
 
 ## Controls
 

@@ -1,6 +1,7 @@
 #include "ui_app.h"
 #include "ui_theme.h"
 #include "app_settings.h"
+#include "i18n.h"
 #include "rtc_clock.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -9,7 +10,10 @@
 typedef enum {
     SET_BACKLIGHT = 0,
     SET_VOLUME,
+    SET_APPEARANCE,
     SET_ACCENT,
+    SET_CLOCK_THEME,
+    SET_LANGUAGE,
     SET_SYSMON,
     SET_TIME,
     SET_DATE,
@@ -30,12 +34,12 @@ typedef enum {
     EDIT_RESET_CONFIRM,
 } edit_state_t;
 
-#define ROW_H       46
+#define ROW_H       44
 #define ROW_GAP     6
 #define PAD_TOP     8
 #define PAD_BOT     12
 #define RAIL_H      180
-#define THUMB_H     34
+#define THUMB_H     28
 
 static int s_selected = 0;
 static edit_state_t s_edit = EDIT_NONE;
@@ -58,15 +62,16 @@ static void anim_y_cb(void *obj, int32_t y) {
 
 static const char *sysmon_label(uint8_t mode) {
     switch (mode) {
-    case SYSMON_MODE_OFF:  return "Off";
-    case SYSMON_MODE_PERF: return "Perf";
-    default:               return "Both";
+    case SYSMON_MODE_OFF:  return i18n_str(STR_SYSMON_OFF);
+    case SYSMON_MODE_PERF: return i18n_str(STR_SYSMON_PERF);
+    default:               return i18n_str(STR_SYSMON_BOTH);
     }
 }
 
 static const char *autodim_label(uint8_t idx) {
-    static const char *const labels[4] = {"Off", "30s", "60s", "120s"};
-    return labels[idx < 4U ? idx : 0U];
+    if (idx == 0U) return i18n_str(STR_DIM_OFF);
+    static const char *const secs[4] = { "", "30s", "60s", "120s" };
+    return secs[idx < 4U ? idx : 0U];
 }
 
 static void refresh_values(void) {
@@ -86,8 +91,18 @@ static void refresh_values(void) {
                               (unsigned)cfg->volume_pct,
                               s_edit == EDIT_VOL ? "]" : "");
     }
+    if (s_vals[SET_APPEARANCE]) {
+        lv_label_set_text(s_vals[SET_APPEARANCE],
+                          cfg->dark_mode ? i18n_str(STR_THEME_DARK) : i18n_str(STR_THEME_LIGHT));
+    }
     if (s_vals[SET_ACCENT]) {
         lv_label_set_text(s_vals[SET_ACCENT], app_settings_accent_name(cfg->accent_idx));
+    }
+    if (s_vals[SET_CLOCK_THEME]) {
+        lv_label_set_text(s_vals[SET_CLOCK_THEME], i18n_clock_theme_name(cfg->clock_theme));
+    }
+    if (s_vals[SET_LANGUAGE]) {
+        lv_label_set_text(s_vals[SET_LANGUAGE], i18n_lang_name(cfg->language));
     }
     if (s_vals[SET_SYSMON]) {
         lv_label_set_text(s_vals[SET_SYSMON], sysmon_label(cfg->sysmon_mode));
@@ -121,7 +136,8 @@ static void refresh_values(void) {
     }
     if (s_vals[SET_RESET]) {
         lv_label_set_text(s_vals[SET_RESET],
-                          s_edit == EDIT_RESET_CONFIRM ? "Confirm?" : "Restore");
+                          s_edit == EDIT_RESET_CONFIRM ? i18n_str(STR_SET_CONFIRM)
+                                                       : i18n_str(STR_SET_RESTORE));
     }
 }
 
@@ -132,14 +148,14 @@ static void refresh_selection(bool animate) {
     for (int i = 0; i < SET_COUNT; i++) {
         if (!s_rows[i]) continue;
         const bool sel = (i == s_selected);
-        lv_obj_set_style_bg_color(s_rows[i], lv_color_hex(sel ? UI_CARD_SEL : UI_CARD), 0);
+        lv_obj_set_style_bg_color(s_rows[i], sel ? ui_card_sel_color() : ui_card_color(), 0);
         lv_obj_set_style_border_color(
             s_rows[i],
-            sel ? (editing ? lv_color_hex(UI_AMBER) : accent) : lv_color_hex(UI_BORDER), 0);
-        lv_obj_set_style_text_color(s_names[i], lv_color_hex(sel ? UI_TEXT : UI_TEXT_BODY), 0);
-        lv_color_t vc = lv_color_hex(UI_TEXT_SUB);
-        if (sel) vc = editing ? lv_color_hex(UI_AMBER) : accent;
-        if (i == SET_RESET && s_edit == EDIT_RESET_CONFIRM) vc = lv_color_hex(UI_RED);
+            sel ? (editing ? ui_amber_color() : accent) : ui_border_color(), 0);
+        lv_obj_set_style_text_color(s_names[i], sel ? ui_text_color() : ui_text_body_color(), 0);
+        lv_color_t vc = ui_text_sub_color();
+        if (sel) vc = editing ? ui_amber_color() : accent;
+        if (i == SET_RESET && s_edit == EDIT_RESET_CONFIRM) vc = ui_red_color();
         lv_obj_set_style_text_color(s_vals[i], vc, 0);
     }
 
@@ -174,15 +190,18 @@ static void refresh_selection(bool animate) {
 }
 
 static void settings_enter(lv_obj_t *viewport) {
-    static const char *const titles[SET_COUNT] = {
-        "Brightness",
-        "Volume",
-        "Theme",
-        "Sysmon",
-        "Time",
-        "Date",
-        "Auto-Dim",
-        "Defaults",
+    static const str_id_t title_ids[SET_COUNT] = {
+        STR_SET_BRIGHTNESS,
+        STR_SET_VOLUME,
+        STR_SET_APPEARANCE,
+        STR_SET_ACCENT,
+        STR_SET_CLOCK_THEME,
+        STR_SET_LANGUAGE,
+        STR_SET_SYSMON,
+        STR_SET_TIME,
+        STR_SET_DATE,
+        STR_SET_AUTODIM,
+        STR_SET_DEFAULTS,
     };
 
     s_edit = EDIT_NONE;
@@ -201,15 +220,15 @@ static void settings_enter(lv_obj_t *viewport) {
     lv_obj_set_scrollable(s_list, true);
 
     for (int i = 0; i < SET_COUNT; i++) {
-        lv_obj_t *row = ui_create_card(s_list, 202, ROW_H, 10, 12);
+        lv_obj_t *row = ui_create_card(s_list, 202, ROW_H, 10, 10);
         lv_obj_t *name = lv_label_create(row);
-        lv_label_set_text(name, titles[i]);
-        lv_obj_set_style_text_font(name, &font_harmony_14, 0);
+        lv_label_set_text(name, i18n_str(title_ids[i]));
+        lv_obj_set_style_text_font(name, &font_sarasa_14, 0);
         lv_obj_align(name, LV_ALIGN_LEFT_MID, 0, 0);
 
         lv_obj_t *val = lv_label_create(row);
         lv_label_set_text(val, "");
-        lv_obj_set_style_text_font(val, &font_harmony_14, 0);
+        lv_obj_set_style_text_font(val, &font_sarasa_14, 0);
         lv_obj_align(val, LV_ALIGN_RIGHT_MID, 0, 0);
 
         s_rows[i] = row;
@@ -221,7 +240,7 @@ static void settings_enter(lv_obj_t *viewport) {
     lv_obj_remove_style_all(rail);
     lv_obj_set_size(rail, 3, RAIL_H);
     lv_obj_set_style_radius(rail, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(rail, lv_color_hex(UI_TRACK), 0);
+    lv_obj_set_style_bg_color(rail, ui_track_color(), 0);
     lv_obj_set_style_bg_opa(rail, LV_OPA_COVER, 0);
     lv_obj_align(rail, LV_ALIGN_RIGHT_MID, -5, 0);
 
@@ -233,7 +252,7 @@ static void settings_enter(lv_obj_t *viewport) {
 
     refresh_values();
     refresh_selection(false);
-    ui_shell_set_footer_hint("UP/DN Move · OK Edit");
+    ui_shell_set_footer_hint(i18n_str(STR_HINT_SETTINGS));
 }
 
 static void settings_exit(void) {
@@ -327,12 +346,9 @@ static void handle_ok(void) {
         app_settings_reset_defaults();
         s_edit = EDIT_NONE;
         ui_shell_apply_theme();
-        refresh_values();
-        refresh_selection(false);
         return;
     }
 
-    /* Not editing yet: enter edit or cycle option */
     struct tm t;
     rtc_clock_get(&t);
     switch ((setting_row_t)s_selected) {
@@ -342,11 +358,25 @@ static void handle_ok(void) {
     case SET_VOLUME:
         s_edit = EDIT_VOL;
         break;
+    case SET_APPEARANCE:
+        app_settings_set_dark_mode(!cfg->dark_mode);
+        app_settings_save();
+        ui_shell_apply_theme();
+        return;
     case SET_ACCENT:
         app_settings_set_accent((uint8_t)((cfg->accent_idx + 1U) % APP_ACCENT_COUNT));
         app_settings_save();
         ui_shell_apply_theme();
+        return;
+    case SET_CLOCK_THEME:
+        app_settings_set_clock_theme((uint8_t)((cfg->clock_theme + 1U) % APP_CLOCK_THEME_COUNT));
+        app_settings_save();
         break;
+    case SET_LANGUAGE:
+        app_settings_set_language((uint8_t)((cfg->language + 1U) % APP_LANG_COUNT));
+        app_settings_save();
+        ui_shell_apply_theme();
+        return;
     case SET_SYSMON:
         app_settings_set_sysmon((sysmon_mode_t)((cfg->sysmon_mode + 1U) % 3U));
         app_settings_save();
@@ -412,17 +442,17 @@ static void settings_on_tick(void) {
 
 static void settings_preview(char *buf, size_t len) {
     const app_settings_t *cfg = app_settings_get();
-    snprintf(buf, len, "BL %u%% · %s",
-             (unsigned)cfg->backlight_pct,
-             app_settings_accent_name(cfg->accent_idx));
+    snprintf(buf, len, "%s · %s",
+             cfg->dark_mode ? i18n_str(STR_THEME_DARK) : i18n_str(STR_THEME_LIGHT),
+             i18n_lang_name(cfg->language));
 }
 
 const ui_app_desc_t g_app_settings = {
     .id = "settings",
-    .title = "Settings",
-    .subtitle = "System & Theme",
+    .title_id = STR_APP_SETTINGS,
+    .subtitle_id = STR_SUB_SETTINGS,
     .icon = LV_SYMBOL_SETTINGS,
-    .badge_color = 0xFBBF24,
+    .badge_color = 0xEAB308,
     .enter = settings_enter,
     .exit = settings_exit,
     .on_key = settings_on_key,

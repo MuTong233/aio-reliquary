@@ -1,0 +1,164 @@
+#pragma once
+
+#include <stdint.h>
+
+typedef enum {
+    LANG_EN = 0,
+    LANG_ZH_CN = 1,
+    LANG_JA = 2,
+    LANG_COUNT = 3,
+} app_lang_t;
+
+typedef enum {
+    STR_SHELL_APPS = 0,
+    STR_HOME_OPEN_APPS,
+    STR_HOME_MONTH_DAY,
+    STR_HOME_CPU,
+    STR_HOME_FREE,
+    STR_HOME_FPS,
+    STR_HOME_TASKS,
+    STR_HOME_UPTIME,
+    STR_HOME_READY,
+    STR_HOME_INIT,
+    STR_HOME_NA,
+    STR_HOME_VOL,
+    STR_HOME_BAT,
+    STR_HOME_BL,
+
+    STR_HINT_HOME,
+    STR_HINT_MENU,
+    STR_HINT_BACK,
+    STR_HINT_CALENDAR,
+    STR_HINT_RECORDER,
+    STR_HINT_GALLERY,
+    STR_HINT_STOPWATCH,
+    STR_HINT_COUNTDOWN,
+    STR_HINT_DICE,
+    STR_HINT_PONG,
+    STR_HINT_TOTP,
+    STR_HINT_SYSTEM,
+    STR_HINT_SETTINGS,
+
+    STR_APP_CALENDAR,
+    STR_SUB_CALENDAR,
+    STR_APP_RECORDER,
+    STR_SUB_RECORDER,
+    STR_APP_GALLERY,
+    STR_SUB_GALLERY,
+    STR_APP_STOPWATCH,
+    STR_SUB_STOPWATCH,
+    STR_APP_COUNTDOWN,
+    STR_SUB_COUNTDOWN,
+    STR_APP_DICE,
+    STR_SUB_DICE,
+    STR_APP_PONG,
+    STR_SUB_PONG,
+    STR_APP_TOTP,
+    STR_SUB_TOTP,
+    STR_APP_SYSTEM,
+    STR_SUB_SYSTEM,
+    STR_APP_SETTINGS,
+    STR_SUB_SETTINGS,
+
+    STR_CAL_TODAY,
+
+    STR_REC_READY,
+    STR_REC_SELECT_ACTION,
+    STR_REC_AUDIO_NA,
+    STR_REC_NO_DEVICE,
+    STR_REC_RECORDING,
+    STR_REC_SAVED,
+    STR_REC_PLAYING,
+    STR_REC_CHIME,
+    STR_REC_EMPTY,
+    STR_REC_RECORD_FIRST,
+    STR_REC_ACT_REC,
+    STR_REC_ACT_PLAY,
+    STR_REC_ACT_CHIME,
+
+    STR_GAL_AURORA,
+    STR_GAL_MANDELBROT,
+    STR_GAL_SUNSET,
+    STR_GAL_STARFIELD,
+    STR_GAL_COLORBARS,
+    STR_GAL_LIVE,
+    STR_GAL_PAUSED,
+    STR_GAL_SLIDE,
+    STR_GAL_STATIC,
+    STR_GAL_ARTWORKS,
+
+    STR_SW_READY,
+    STR_SW_RUNNING,
+    STR_SW_PAUSED,
+    STR_SW_NO_LAPS,
+    STR_SW_LAP,
+
+    STR_CD_READY,
+    STR_CD_RUNNING,
+    STR_CD_PAUSED,
+    STR_CD_TIMEUP,
+    STR_CD_PRESETS,
+
+    STR_DICE_ROLLING,
+    STR_DICE_ROLL,
+    STR_DICE_HISTORY,
+    STR_DICE_TAP_OK,
+
+    STR_PONG_YOU,
+    STR_PONG_CPU,
+    STR_PONG_READY,
+    STR_PONG_PAUSED,
+    STR_PONG_WIN,
+    STR_PONG_LOSE,
+    STR_PONG_RALLY,
+
+    STR_TOTP_DEMO_BADGE,
+    STR_TOTP_DEMO_NOTE,
+
+    STR_SYS_BENCH_RUN,
+    STR_SYS_BENCH_PAUSE,
+    STR_SYS_BENCH_LINEAR,
+    STR_SYS_BENCH_EASE,
+    STR_SYS_BENCH_HINT,
+
+    STR_SET_BRIGHTNESS,
+    STR_SET_VOLUME,
+    STR_SET_APPEARANCE,
+    STR_SET_ACCENT,
+    STR_SET_CLOCK_THEME,
+    STR_SET_LANGUAGE,
+    STR_SET_SYSMON,
+    STR_SET_TIME,
+    STR_SET_DATE,
+    STR_SET_AUTODIM,
+    STR_SET_DEFAULTS,
+    STR_SET_RESTORE,
+    STR_SET_CONFIRM,
+
+    STR_THEME_DARK,
+    STR_THEME_LIGHT,
+    STR_ACCENT_TEAL,
+    STR_ACCENT_GOLD,
+    STR_ACCENT_CORAL,
+    STR_ACCENT_ASTRAL,
+    STR_SYSMON_OFF,
+    STR_SYSMON_PERF,
+    STR_SYSMON_BOTH,
+    STR_DIM_OFF,
+
+    STR_CLK_MINIMAL,
+    STR_CLK_BIG_DIG,
+    STR_CLK_ANALOG,
+    STR_CLK_ORBITAL,
+
+    STR_COUNT
+} str_id_t;
+
+const char *i18n_str(str_id_t id);
+const char *i18n_lang_name(uint8_t lang);
+const char *i18n_wday_short(int wday);
+const char *i18n_wday_full(int wday);
+const char *i18n_month_short(int mon);
+const char *i18n_month_full(int mon);
+const char **i18n_cal_day_names(void);
+const char *i18n_clock_theme_name(uint8_t idx);

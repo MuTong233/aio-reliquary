@@ -1,5 +1,6 @@
 #include "ui_app.h"
 #include "ui_theme.h"
+#include "i18n.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,12 +28,12 @@ static const int8_t SIN64[64] = {
      -90,  -81,  -71,  -60,  -49,  -37,  -25,  -12,
 };
 
-static const char *const ART_NAMES[ART_COUNT] = {
-    "Aurora Wave",
-    "Mandelbrot Relic",
-    "Sunset Grid",
-    "Starfield Warp",
-    "Color Calibration",
+static const str_id_t ART_NAMES[ART_COUNT] = {
+    STR_GAL_AURORA,
+    STR_GAL_MANDELBROT,
+    STR_GAL_SUNSET,
+    STR_GAL_STARFIELD,
+    STR_GAL_COLORBARS,
 };
 
 static const bool ART_DYNAMIC[ART_COUNT] = { true, false, false, true, false };
@@ -78,7 +79,7 @@ static void render_aurora(uint16_t *px, uint32_t frame) {
         for (int x = 0; x < GAL_W; x++) {
             const int32_t v1 = isin((x >> 1) + t1);
             const int32_t v2 = isin(((x + y) >> 2) + t2);
-            const int32_t wave = (v1 + sy + v2) / 3 + 128; /* 0..255 */
+            const int32_t wave = (v1 + sy + v2) / 3 + 128;
             const uint8_t r = (uint8_t)((wave > 140) ? (wave - 140) : 12);
             const uint8_t g = (uint8_t)((wave * 3) >> 2);
             const uint8_t b = (uint8_t)(80 + (wave >> 1));
@@ -89,9 +90,9 @@ static void render_aurora(uint16_t *px, uint32_t frame) {
 
 static void render_mandelbrot(uint16_t *px) {
     for (int py = 0; py < GAL_H; py++) {
-        const int32_t ci = ((py - (GAL_H / 2)) * 260) / (GAL_H / 2); /* Q8 */
+        const int32_t ci = ((py - (GAL_H / 2)) * 260) / (GAL_H / 2);
         for (int px_x = 0; px_x < GAL_W; px_x++) {
-            const int32_t cr = ((px_x - (GAL_W * 5 / 8)) * 380) / (GAL_W / 2); /* Q8 */
+            const int32_t cr = ((px_x - (GAL_W * 5 / 8)) * 380) / (GAL_W / 2);
             int32_t zr = 0;
             int32_t zi = 0;
             int iter = 0;
@@ -206,12 +207,12 @@ static void redraw_artwork(void) {
 
 static void refresh_labels(void) {
     if (s_title_lbl) {
-        lv_label_set_text(s_title_lbl, ART_NAMES[s_art_idx]);
+        lv_label_set_text(s_title_lbl, i18n_str(ART_NAMES[s_art_idx]));
     }
     if (s_meta_lbl) {
         const char *mode_txt = ART_DYNAMIC[s_art_idx]
-                                   ? (s_animate ? "LIVE" : "PAUSED")
-                                   : (s_animate ? "SLIDESHOW" : "STATIC");
+                                   ? (s_animate ? i18n_str(STR_GAL_LIVE) : i18n_str(STR_GAL_PAUSED))
+                                   : (s_animate ? i18n_str(STR_GAL_SLIDE) : i18n_str(STR_GAL_STATIC));
         lv_label_set_text_fmt(s_meta_lbl, "%d / %d · %s",
                               s_art_idx + 1, ART_COUNT, mode_txt);
         lv_obj_set_style_text_color(s_meta_lbl, ui_accent_color(), 0);
@@ -226,7 +227,7 @@ static void gallery_timer_cb(lv_timer_t *t) {
         redraw_artwork();
     } else {
         s_slide_ticks++;
-        if (s_slide_ticks >= 50U) { /* ~3.0s at 60ms */
+        if (s_slide_ticks >= 50U) {
             s_slide_ticks = 0;
             s_art_idx = (s_art_idx + 1) % ART_COUNT;
             redraw_artwork();
@@ -248,9 +249,9 @@ static void gallery_enter(lv_obj_t *viewport) {
     s_buf = malloc((size_t)GAL_W * GAL_H * sizeof(uint16_t));
     if (!s_buf) {
         lv_obj_t *err = lv_label_create(viewport);
-        lv_label_set_text(err, "Canvas alloc failed");
-        lv_obj_set_style_text_font(err, &font_harmony_14, 0);
-        lv_obj_set_style_text_color(err, lv_color_hex(UI_RED), 0);
+        lv_label_set_text(err, "Alloc failed");
+        lv_obj_set_style_text_font(err, &font_sarasa_14, 0);
+        lv_obj_set_style_text_color(err, ui_red_color(), 0);
         lv_obj_center(err);
         return;
     }
@@ -265,24 +266,24 @@ static void gallery_enter(lv_obj_t *viewport) {
     lv_obj_center(s_canvas);
 
     s_title_lbl = lv_label_create(viewport);
-    lv_obj_set_style_text_font(s_title_lbl, &font_harmony_18, 0);
-    lv_obj_set_style_text_color(s_title_lbl, lv_color_hex(UI_TEXT), 0);
+    lv_obj_set_style_text_font(s_title_lbl, &font_sarasa_18, 0);
+    lv_obj_set_style_text_color(s_title_lbl, ui_text_color(), 0);
     lv_obj_align(s_title_lbl, LV_ALIGN_TOP_MID, 0, 158);
 
     s_meta_lbl = lv_label_create(viewport);
-    lv_obj_set_style_text_font(s_meta_lbl, &font_harmony_14, 0);
+    lv_obj_set_style_text_font(s_meta_lbl, &font_sarasa_14, 0);
     lv_obj_align(s_meta_lbl, LV_ALIGN_TOP_MID, 0, 184);
 
     lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, "UP/DN Art · OK Animate");
-    lv_obj_set_style_text_font(hint, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(hint, lv_color_hex(UI_TEXT_DIM), 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -6);
+    lv_label_set_text(hint, i18n_str(STR_HINT_GALLERY));
+    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
+    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
 
     redraw_artwork();
     refresh_labels();
     s_timer = lv_timer_create(gallery_timer_cb, 60, NULL);
-    ui_shell_set_footer_hint("UP/DN Art · Hold Back");
+    ui_shell_set_footer_hint(i18n_str(STR_HINT_GALLERY));
 }
 
 static void gallery_exit(void) {
@@ -290,7 +291,6 @@ static void gallery_exit(void) {
         lv_timer_delete(s_timer);
         s_timer = NULL;
     }
-    /* s_buf is freed in gallery_viewport_delete_cb so slide-out animations stay valid */
     s_buf = NULL;
     s_canvas = NULL;
     s_title_lbl = NULL;
@@ -326,15 +326,15 @@ static void gallery_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
 }
 
 static void gallery_preview(char *buf, size_t len) {
-    snprintf(buf, len, "%d Artworks", ART_COUNT);
+    snprintf(buf, len, i18n_str(STR_GAL_ARTWORKS), ART_COUNT);
 }
 
 const ui_app_desc_t g_app_gallery = {
     .id = "gallery",
-    .title = "Gallery",
-    .subtitle = "Procedural Canvas",
+    .title_id = STR_APP_GALLERY,
+    .subtitle_id = STR_SUB_GALLERY,
     .icon = LV_SYMBOL_IMAGE,
-    .badge_color = 0xA78BFA,
+    .badge_color = 0x8B5CF6,
     .enter = gallery_enter,
     .exit = gallery_exit,
     .on_key = gallery_on_key,

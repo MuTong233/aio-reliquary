@@ -3,8 +3,9 @@
 #include "app_settings.h"
 #include "battery_service.h"
 #include "bsp_display.h"
+#include "esp_log.h"
+#include "i18n.h"
 #include "rtc_clock.h"
-#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -26,6 +27,7 @@ static lv_obj_t *s_status_bar;
 static lv_obj_t *s_status_dot;
 static lv_obj_t *s_status_lbl;
 static lv_obj_t *s_rec_pill;
+static lv_obj_t *s_rec_lbl;
 static lv_obj_t *s_bat_icon_lbl;
 static lv_obj_t *s_bat_pct_lbl;
 
@@ -34,8 +36,8 @@ static lv_obj_t *s_active_view;
 static lv_obj_t *s_outgoing_view;
 static lv_obj_t *s_footer_hint;
 
-static char s_custom_title[24];
-static char s_footer_text[40] = "UP/DN Scroll · OK Apps";
+static char s_custom_title[32];
+static char s_footer_text[48];
 static bool s_rec_active = false;
 
 static uint32_t s_idle_sec = 0;
@@ -64,19 +66,6 @@ static void outgoing_anim_done_cb(lv_anim_t *a) {
     }
 }
 
-static void format_upper(char *dst, size_t len, const char *src) {
-    if (!dst || len == 0) return;
-    if (!src) {
-        dst[0] = '\0';
-        return;
-    }
-    size_t i = 0;
-    for (; i + 1 < len && src[i] != '\0'; i++) {
-        dst[i] = (char)toupper((unsigned char)src[i]);
-    }
-    dst[i] = '\0';
-}
-
 static void refresh_status_bar(void) {
     if (!s_root_scr) return;
 
@@ -91,26 +80,25 @@ static void refresh_status_bar(void) {
             lv_label_set_text_fmt(s_status_lbl, "%02d:%02d", tm_now.tm_hour, tm_now.tm_min);
         }
     } else if (s_mode == UI_MODE_MENU) {
-        lv_label_set_text_fmt(s_status_lbl, "APPS · %02d:%02d", tm_now.tm_hour, tm_now.tm_min);
+        lv_label_set_text_fmt(s_status_lbl, "%s · %02d:%02d",
+                              i18n_str(STR_SHELL_APPS), tm_now.tm_hour, tm_now.tm_min);
     } else if (s_custom_title[0] != '\0') {
         lv_label_set_text(s_status_lbl, s_custom_title);
     } else {
         const ui_app_desc_t *app = ui_menu_get_app(s_active_app);
-        char upper[24];
-        format_upper(upper, sizeof(upper), app ? app->title : "APP");
-        lv_label_set_text(s_status_lbl, upper);
+        lv_label_set_text(s_status_lbl, app ? i18n_str(app->title_id) : "APP");
     }
 
     battery_snapshot_t bat;
     battery_service_get(&bat);
     if (bat.state == BATTERY_STATE_READY && bat.soc >= 0) {
-        lv_color_t c = lv_color_hex(UI_GREEN);
+        lv_color_t c = ui_green_color();
         const char *sym = LV_SYMBOL_BATTERY_FULL;
         if (bat.soc <= 15) {
-            c = lv_color_hex(UI_RED);
+            c = ui_red_color();
             sym = LV_SYMBOL_BATTERY_EMPTY;
         } else if (bat.soc <= 30) {
-            c = lv_color_hex(UI_AMBER);
+            c = ui_amber_color();
             sym = LV_SYMBOL_BATTERY_1;
         } else if (bat.soc <= 60) {
             sym = LV_SYMBOL_BATTERY_2;
@@ -123,9 +111,9 @@ static void refresh_status_bar(void) {
         lv_obj_set_style_text_color(s_bat_pct_lbl, c, 0);
     } else {
         lv_label_set_text(s_bat_icon_lbl, LV_SYMBOL_BATTERY_EMPTY);
-        lv_obj_set_style_text_color(s_bat_icon_lbl, lv_color_hex(UI_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(s_bat_icon_lbl, ui_text_dim_color(), 0);
         lv_label_set_text(s_bat_pct_lbl, "--");
-        lv_obj_set_style_text_color(s_bat_pct_lbl, lv_color_hex(UI_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(s_bat_pct_lbl, ui_text_dim_color(), 0);
     }
 }
 
@@ -134,6 +122,7 @@ static void refresh_footer_visibility(void) {
     const sysmon_mode_t sm = (sysmon_mode_t)app_settings_get()->sysmon_mode;
     if (sm == SYSMON_MODE_OFF) {
         lv_label_set_text(s_footer_hint, s_footer_text);
+        lv_obj_set_style_text_color(s_footer_hint, ui_text_dim_color(), 0);
         lv_obj_set_hidden(s_footer_hint, false);
     } else {
         lv_obj_set_hidden(s_footer_hint, true);
@@ -179,11 +168,11 @@ static void switch_view(ui_mode_t new_mode, int app_idx, int slide_dir) {
     s_custom_title[0] = '\0';
 
     if (new_mode == UI_MODE_HOME) {
-        snprintf(s_footer_text, sizeof(s_footer_text), "UP/DN Page · OK Apps");
+        snprintf(s_footer_text, sizeof(s_footer_text), "%s", i18n_str(STR_HINT_HOME));
     } else if (new_mode == UI_MODE_MENU) {
-        snprintf(s_footer_text, sizeof(s_footer_text), "UP/DN Move · Hold Back");
+        snprintf(s_footer_text, sizeof(s_footer_text), "%s", i18n_str(STR_HINT_MENU));
     } else {
-        snprintf(s_footer_text, sizeof(s_footer_text), "Hold OK Back");
+        snprintf(s_footer_text, sizeof(s_footer_text), "%s", i18n_str(STR_HINT_BACK));
     }
 
     lv_obj_t *new_view = lv_obj_create(s_viewport);
@@ -207,6 +196,19 @@ static void switch_view(ui_mode_t new_mode, int app_idx, int slide_dir) {
 
     refresh_status_bar();
     refresh_footer_visibility();
+
+#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
+    {
+        lv_mem_monitor_t mon;
+        lv_mem_monitor(&mon);
+        ESP_LOGI("ui_shell",
+                 "view=%d app=%d lv_mem: total=%u free=%u max_used=%u used=%u%% frag=%u%%",
+                 (int)new_mode, app_idx,
+                 (unsigned)mon.total_size, (unsigned)mon.free_size,
+                 (unsigned)mon.max_used, (unsigned)mon.used_pct,
+                 (unsigned)mon.frag_pct);
+    }
+#endif
 
     if (slide_dir != 0) {
         const int32_t enter_from = (slide_dir > 0) ? UI_SCREEN_W : -UI_SCREEN_W;
@@ -244,11 +246,11 @@ void ui_shell_init(void) {
     lv_obj_remove_style_all(s_status_bar);
     lv_obj_set_size(s_status_bar, UI_SCREEN_W, UI_STATUS_H);
     lv_obj_set_pos(s_status_bar, 0, 0);
-    lv_obj_set_style_bg_color(s_status_bar, lv_color_hex(UI_STATUS_BG), 0);
+    lv_obj_set_style_bg_color(s_status_bar, ui_status_bg_color(), 0);
     lv_obj_set_style_bg_opa(s_status_bar, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_status_bar, 1, 0);
     lv_obj_set_style_border_side(s_status_bar, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_color(s_status_bar, lv_color_hex(UI_BORDER), 0);
+    lv_obj_set_style_border_color(s_status_bar, ui_border_color(), 0);
     lv_obj_set_scrollable(s_status_bar, false);
 
     s_status_dot = lv_obj_create(s_status_bar);
@@ -260,29 +262,26 @@ void ui_shell_init(void) {
 
     s_status_lbl = lv_label_create(s_status_bar);
     lv_label_set_text(s_status_lbl, "RELIQUARY");
-    lv_obj_set_style_text_font(s_status_lbl, &font_harmony_14, 0);
+    lv_obj_set_style_text_font(s_status_lbl, &font_sarasa_14, 0);
     lv_obj_align(s_status_lbl, LV_ALIGN_LEFT_MID, 33, 1);
 
     s_rec_pill = lv_obj_create(s_status_bar);
     lv_obj_remove_style_all(s_rec_pill);
     lv_obj_set_size(s_rec_pill, 38, 16);
     lv_obj_set_style_radius(s_rec_pill, 8, 0);
-    lv_obj_set_style_bg_color(s_rec_pill, lv_color_hex(0x45121B), 0);
     lv_obj_set_style_bg_opa(s_rec_pill, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_rec_pill, 1, 0);
-    lv_obj_set_style_border_color(s_rec_pill, lv_color_hex(UI_RED), 0);
     lv_obj_align(s_rec_pill, LV_ALIGN_RIGHT_MID, -74, 1);
     lv_obj_set_hidden(s_rec_pill, true);
 
-    lv_obj_t *rec_lbl = lv_label_create(s_rec_pill);
-    lv_label_set_text(rec_lbl, "REC");
-    lv_obj_set_style_text_font(rec_lbl, &lv_font_montserrat_10, 0);
-    lv_obj_set_style_text_color(rec_lbl, lv_color_hex(UI_RED), 0);
-    lv_obj_center(rec_lbl);
+    s_rec_lbl = lv_label_create(s_rec_pill);
+    lv_label_set_text(s_rec_lbl, "REC");
+    lv_obj_set_style_text_font(s_rec_lbl, &lv_font_montserrat_10, 0);
+    lv_obj_center(s_rec_lbl);
 
     s_bat_pct_lbl = lv_label_create(s_status_bar);
     lv_label_set_text(s_bat_pct_lbl, "--");
-    lv_obj_set_style_text_font(s_bat_pct_lbl, &font_harmony_14, 0);
+    lv_obj_set_style_text_font(s_bat_pct_lbl, &font_sarasa_14, 0);
     lv_obj_align(s_bat_pct_lbl, LV_ALIGN_RIGHT_MID, -22, 1);
 
     s_bat_icon_lbl = lv_label_create(s_status_bar);
@@ -298,9 +297,8 @@ void ui_shell_init(void) {
     lv_obj_set_scrollable(s_viewport, false);
 
     s_footer_hint = lv_label_create(s_root_scr);
-    lv_label_set_text(s_footer_hint, s_footer_text);
-    lv_obj_set_style_text_font(s_footer_hint, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(s_footer_hint, lv_color_hex(UI_TEXT_DIM), 0);
+    lv_label_set_text(s_footer_hint, "");
+    lv_obj_set_style_text_font(s_footer_hint, &font_sarasa_14, 0);
     lv_obj_align(s_footer_hint, LV_ALIGN_TOP_MID, 0, UI_FOOTER_Y + 6);
 
     lv_obj_t *old_scr = lv_screen_active();
@@ -311,7 +309,6 @@ void ui_shell_init(void) {
 
     switch_view(UI_MODE_HOME, -1, 0);
     ui_shell_apply_theme();
-    ui_shell_apply_sysmon();
 }
 
 void ui_shell_open_menu(void) {
@@ -333,6 +330,11 @@ void ui_shell_go_back(void) {
     }
 }
 
+void ui_shell_reload_view(void) {
+    if (!s_root_scr) return;
+    switch_view(s_mode, s_active_app, 0);
+}
+
 void ui_shell_set_status_title(const char *text) {
     if (text) {
         snprintf(s_custom_title, sizeof(s_custom_title), "%s", text);
@@ -350,14 +352,17 @@ void ui_shell_set_footer_hint(const char *text) {
 void ui_shell_set_rec_indicator(bool active) {
     s_rec_active = active;
     if (!s_rec_pill) return;
-    if (active) {
-        lv_obj_set_hidden(s_rec_pill, false);
-    } else {
-        lv_obj_set_hidden(s_rec_pill, true);
-    }
+    lv_obj_set_hidden(s_rec_pill, !active);
 }
 
 void ui_shell_apply_theme(void) {
+    if (s_root_scr) {
+        ui_style_screen(s_root_scr);
+    }
+    if (s_status_bar) {
+        lv_obj_set_style_bg_color(s_status_bar, ui_status_bg_color(), 0);
+        lv_obj_set_style_border_color(s_status_bar, ui_border_color(), 0);
+    }
     const lv_color_t accent = ui_accent_color();
     if (s_status_dot) {
         lv_obj_set_style_bg_color(s_status_dot, accent, 0);
@@ -365,9 +370,13 @@ void ui_shell_apply_theme(void) {
     if (s_status_lbl) {
         lv_obj_set_style_text_color(s_status_lbl, accent, 0);
     }
-    if (s_mode == UI_MODE_HOME) {
-        ui_home_refresh_theme();
+    if (s_rec_pill && s_rec_lbl) {
+        lv_obj_set_style_bg_color(s_rec_pill,
+                                  lv_color_hex(ui_is_dark() ? 0x45121B : 0xFEE2E2), 0);
+        lv_obj_set_style_border_color(s_rec_pill, ui_red_color(), 0);
+        lv_obj_set_style_text_color(s_rec_lbl, ui_red_color(), 0);
     }
+    ui_shell_reload_view();
     ui_shell_apply_sysmon();
 }
 
@@ -375,11 +384,11 @@ static void style_sysmon_label(lv_obj_t *lbl, lv_color_t text_color) {
     if (!lbl) return;
     lv_obj_set_style_text_font(lbl, &lv_font_montserrat_10, 0);
     lv_obj_set_style_text_color(lbl, text_color, 0);
-    lv_obj_set_style_bg_color(lbl, lv_color_hex(0x0B101B), 0);
+    lv_obj_set_style_bg_color(lbl, lv_color_hex(ui_is_dark() ? 0x0B101B : 0xFFFFFF), 0);
     lv_obj_set_style_bg_opa(lbl, LV_OPA_80, 0);
     lv_obj_set_style_radius(lbl, 6, 0);
     lv_obj_set_style_border_width(lbl, 1, 0);
-    lv_obj_set_style_border_color(lbl, lv_color_hex(UI_BORDER), 0);
+    lv_obj_set_style_border_color(lbl, ui_border_color(), 0);
     lv_obj_set_style_pad_ver(lbl, 2, 0);
     lv_obj_set_style_pad_hor(lbl, 5, 0);
 }
@@ -422,7 +431,7 @@ void ui_shell_apply_sysmon(void) {
             }
         }
         if (mem_lbl) {
-            style_sysmon_label(mem_lbl, lv_color_hex(UI_TEXT_BODY));
+            style_sysmon_label(mem_lbl, ui_text_body_color());
             if (mode == SYSMON_MODE_BOTH) {
                 lv_obj_align(mem_lbl, LV_ALIGN_BOTTOM_MID, 48, -6);
             }

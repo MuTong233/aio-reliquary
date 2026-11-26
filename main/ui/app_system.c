@@ -4,6 +4,7 @@
 #include "bsp_button.h"
 #include "bsp_display.h"
 #include "esp_idf_version.h"
+#include "i18n.h"
 #include "sys_stats.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -20,33 +21,29 @@ static lv_obj_t *s_scroll;
 static lv_obj_t *s_cards[SYS_CARD_COUNT];
 static lv_obj_t *s_thumb;
 
-// Card 0: Perf & Memory
 static lv_obj_t *s_fps_lbl;
 static lv_obj_t *s_cpu_lbl;
 static lv_obj_t *s_mem_lbl;
 static lv_obj_t *s_sys_lbl;
 
-// Card 1: Battery
 static lv_obj_t *s_bat_soc_lbl;
 static lv_obj_t *s_bat_mv_lbl;
 static lv_obj_t *s_bat_fill;
 static lv_obj_t *s_bat_mm_lbl;
 static lv_obj_t *s_bat_state_lbl;
 
-// Card 2: Button ADC
 static lv_obj_t *s_adc_lbl;
 static lv_obj_t *s_adc_fill;
 static lv_obj_t *s_last_lbl;
 static lv_timer_t *s_adc_timer;
 
-// Card 3: Benchmark
 static lv_obj_t *s_anim_lbl;
 static lv_obj_t *s_runner;
 
 static const char *btn_name(bsp_btn_t btn) {
     switch (btn) {
     case BSP_BTN_UP:   return "UP";
-    case BSP_BTN_DOWN: return "DOWN";
+    case BSP_BTN_DOWN: return "DN";
     case BSP_BTN_OK:   return "OK";
     default:           return "?";
     }
@@ -54,10 +51,10 @@ static const char *btn_name(bsp_btn_t btn) {
 
 static const char *ev_name(bsp_btn_ev_t ev) {
     switch (ev) {
-    case BSP_BTN_PRESS:   return "PRESS";
-    case BSP_BTN_CLICK:   return "CLICK";
+    case BSP_BTN_PRESS:   return "PRS";
+    case BSP_BTN_CLICK:   return "CLK";
     case BSP_BTN_DOUBLE:  return "DBL";
-    case BSP_BTN_LONG:    return "LONG";
+    case BSP_BTN_LONG:    return "LNG";
     case BSP_BTN_RELEASE: return "REL";
     default:              return "?";
     }
@@ -73,9 +70,15 @@ static void anim_y_cb(void *obj, int32_t y) {
 
 static void sync_runner(void) {
     if (s_anim_lbl) {
-        if (!s_anim_running) lv_label_set_text(s_anim_lbl, "BENCHMARK · PAUSED");
-        else if (s_anim_linear) lv_label_set_text(s_anim_lbl, "BENCHMARK · LINEAR");
-        else lv_label_set_text(s_anim_lbl, "BENCHMARK · EASE");
+        if (!s_anim_running) {
+            lv_label_set_text_fmt(s_anim_lbl, "%s · %s",
+                                  i18n_str(STR_SYS_BENCH_RUN), i18n_str(STR_SYS_BENCH_PAUSE));
+        } else {
+            lv_label_set_text_fmt(s_anim_lbl, "%s · %s",
+                                  i18n_str(STR_SYS_BENCH_RUN),
+                                  s_anim_linear ? i18n_str(STR_SYS_BENCH_LINEAR)
+                                                : i18n_str(STR_SYS_BENCH_EASE));
+        }
     }
     if (!s_runner) return;
     lv_obj_set_style_bg_color(s_runner, ui_accent_color(), 0);
@@ -99,13 +102,13 @@ static void refresh_stats(void) {
     sys_stats_sample(&stats);
     const uint32_t fps = bsp_lvgl_get_fps();
 
-    if (s_fps_lbl) lv_label_set_text_fmt(s_fps_lbl, "FPS  %lu", (unsigned long)fps);
+    if (s_fps_lbl) lv_label_set_text_fmt(s_fps_lbl, "FPS %lu", (unsigned long)fps);
     if (s_cpu_lbl) {
-        lv_color_t c = lv_color_hex(UI_GREEN);
-        if (stats.cpu_percent >= 80U) c = lv_color_hex(UI_RED);
-        else if (stats.cpu_percent >= 50U) c = lv_color_hex(UI_AMBER);
+        lv_color_t c = ui_green_color();
+        if (stats.cpu_percent >= 80U) c = ui_red_color();
+        else if (stats.cpu_percent >= 50U) c = ui_amber_color();
         lv_obj_set_style_text_color(s_cpu_lbl, c, 0);
-        lv_label_set_text_fmt(s_cpu_lbl, "CPU  %lu%%", (unsigned long)stats.cpu_percent);
+        lv_label_set_text_fmt(s_cpu_lbl, "CPU %lu%%", (unsigned long)stats.cpu_percent);
     }
     if (s_mem_lbl) {
         lv_label_set_text_fmt(s_mem_lbl, "HEAP %lu KB · DMA %lu KB",
@@ -113,7 +116,8 @@ static void refresh_stats(void) {
                               (unsigned long)stats.largest_dma_kb);
     }
     if (s_sys_lbl) {
-        lv_label_set_text_fmt(s_sys_lbl, "TASKS %lu · UP %lus",
+        lv_label_set_text_fmt(s_sys_lbl, "%s %lu · %lus",
+                              i18n_str(STR_HOME_TASKS),
                               (unsigned long)stats.task_count,
                               (unsigned long)stats.uptime_sec);
     }
@@ -125,13 +129,13 @@ static void refresh_stats(void) {
         if (s_mv_max < 0 || bat.mv > s_mv_max) s_mv_max = bat.mv;
     }
 
-    lv_color_t bc = lv_color_hex(UI_TEXT_DIM);
+    lv_color_t bc = ui_text_dim_color();
     int32_t soc = 0;
     if (bat.state == BATTERY_STATE_READY && bat.soc >= 0) {
         soc = bat.soc > 100 ? 100 : bat.soc;
-        bc = lv_color_hex(UI_GREEN);
-        if (soc <= 15) bc = lv_color_hex(UI_RED);
-        else if (soc <= 30) bc = lv_color_hex(UI_AMBER);
+        bc = ui_green_color();
+        if (soc <= 15) bc = ui_red_color();
+        else if (soc <= 30) bc = ui_amber_color();
     }
     if (s_bat_soc_lbl) {
         lv_obj_set_style_text_color(s_bat_soc_lbl, bc, 0);
@@ -157,9 +161,13 @@ static void refresh_stats(void) {
         }
     }
     if (s_bat_state_lbl) {
-        if (bat.state == BATTERY_STATE_INIT) lv_label_set_text(s_bat_state_lbl, "CW2017 INIT...");
-        else if (bat.state == BATTERY_STATE_NOT_FOUND) lv_label_set_text(s_bat_state_lbl, "CW2017 N/A (0x63)");
-        else lv_label_set_text(s_bat_state_lbl, "CW2017 READY · 500mAh");
+        if (bat.state == BATTERY_STATE_INIT) {
+            lv_label_set_text_fmt(s_bat_state_lbl, "CW2017 %s", i18n_str(STR_HOME_INIT));
+        } else if (bat.state == BATTERY_STATE_NOT_FOUND) {
+            lv_label_set_text_fmt(s_bat_state_lbl, "CW2017 %s", i18n_str(STR_HOME_NA));
+        } else {
+            lv_label_set_text_fmt(s_bat_state_lbl, "CW2017 %s · 500mAh", i18n_str(STR_HOME_READY));
+        }
     }
 }
 
@@ -167,8 +175,8 @@ static void adc_timer_cb(lv_timer_t *t) {
     (void)t;
     const int mv = bsp_button_read_mv();
     if (s_adc_lbl) {
-        if (mv >= 0) lv_label_set_text_fmt(s_adc_lbl, "ADC  %d mV", mv);
-        else lv_label_set_text(s_adc_lbl, "ADC  -- mV");
+        if (mv >= 0) lv_label_set_text_fmt(s_adc_lbl, "ADC %d mV", mv);
+        else lv_label_set_text(s_adc_lbl, "ADC -- mV");
     }
     if (s_adc_fill) {
         int clamped = mv < 0 ? 0 : (mv > 3300 ? 3300 : mv);
@@ -182,7 +190,7 @@ static void update_card_focus(bool animate) {
         if (!s_cards[i]) continue;
         lv_obj_set_style_border_color(
             s_cards[i],
-            (i == s_card_idx) ? accent : lv_color_hex(UI_BORDER), 0);
+            (i == s_card_idx) ? accent : ui_border_color(), 0);
     }
     if (s_scroll) {
         const int32_t y = s_card_idx * 102;
@@ -223,53 +231,51 @@ static void system_enter(lv_obj_t *viewport) {
     lv_obj_set_scrollbar_mode(s_scroll, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scrollable(s_scroll, true);
 
-    /* Card 0: Perf & Memory */
     lv_obj_t *c0 = ui_create_card(s_scroll, 202, 128, 12, 12);
     s_cards[0] = c0;
     s_fps_lbl = lv_label_create(c0);
-    lv_obj_set_style_text_font(s_fps_lbl, &font_harmony_18, 0);
+    lv_obj_set_style_text_font(s_fps_lbl, &font_sarasa_18, 0);
     lv_obj_set_style_text_color(s_fps_lbl, ui_accent_color(), 0);
     lv_obj_align(s_fps_lbl, LV_ALIGN_TOP_LEFT, 0, 0);
 
     s_cpu_lbl = lv_label_create(c0);
-    lv_obj_set_style_text_font(s_cpu_lbl, &font_harmony_18, 0);
+    lv_obj_set_style_text_font(s_cpu_lbl, &font_sarasa_18, 0);
     lv_obj_align(s_cpu_lbl, LV_ALIGN_TOP_RIGHT, 0, 0);
 
     s_mem_lbl = lv_label_create(c0);
-    lv_obj_set_style_text_font(s_mem_lbl, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(s_mem_lbl, lv_color_hex(UI_TEXT_BODY), 0);
+    lv_obj_set_style_text_font(s_mem_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_mem_lbl, ui_text_body_color(), 0);
     lv_obj_align(s_mem_lbl, LV_ALIGN_TOP_LEFT, 0, 32);
 
     s_sys_lbl = lv_label_create(c0);
-    lv_obj_set_style_text_font(s_sys_lbl, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(s_sys_lbl, lv_color_hex(UI_TEXT_SUB), 0);
+    lv_obj_set_style_text_font(s_sys_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_sys_lbl, ui_text_sub_color(), 0);
     lv_obj_align(s_sys_lbl, LV_ALIGN_TOP_LEFT, 0, 56);
 
     lv_obj_t *ver = lv_label_create(c0);
     lv_label_set_text_fmt(ver, "LVGL %d.%d.%d · IDF %s",
                           LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH,
                           esp_get_idf_version());
-    lv_obj_set_style_text_font(ver, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(ver, lv_color_hex(UI_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(ver, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(ver, ui_text_dim_color(), 0);
     lv_obj_align(ver, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-    /* Card 1: Battery */
     lv_obj_t *c1 = ui_create_card(s_scroll, 202, 108, 12, 12);
     s_cards[1] = c1;
     s_bat_soc_lbl = lv_label_create(c1);
-    lv_obj_set_style_text_font(s_bat_soc_lbl, &font_harmony_18, 0);
+    lv_obj_set_style_text_font(s_bat_soc_lbl, &font_sarasa_18, 0);
     lv_obj_align(s_bat_soc_lbl, LV_ALIGN_TOP_LEFT, 0, 0);
 
     s_bat_mv_lbl = lv_label_create(c1);
-    lv_obj_set_style_text_font(s_bat_mv_lbl, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(s_bat_mv_lbl, lv_color_hex(UI_TEXT_BODY), 0);
+    lv_obj_set_style_text_font(s_bat_mv_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_bat_mv_lbl, ui_text_body_color(), 0);
     lv_obj_align(s_bat_mv_lbl, LV_ALIGN_TOP_RIGHT, 0, 3);
 
     lv_obj_t *b_track = lv_obj_create(c1);
     lv_obj_remove_style_all(b_track);
     lv_obj_set_size(b_track, 178, 7);
     lv_obj_set_style_radius(b_track, 4, 0);
-    lv_obj_set_style_bg_color(b_track, lv_color_hex(UI_TRACK), 0);
+    lv_obj_set_style_bg_color(b_track, ui_track_color(), 0);
     lv_obj_set_style_bg_opa(b_track, LV_OPA_COVER, 0);
     lv_obj_align(b_track, LV_ALIGN_TOP_LEFT, 0, 30);
 
@@ -280,28 +286,27 @@ static void system_enter(lv_obj_t *viewport) {
     lv_obj_set_style_bg_opa(s_bat_fill, LV_OPA_COVER, 0);
 
     s_bat_mm_lbl = lv_label_create(c1);
-    lv_obj_set_style_text_font(s_bat_mm_lbl, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(s_bat_mm_lbl, lv_color_hex(UI_TEXT_SUB), 0);
+    lv_obj_set_style_text_font(s_bat_mm_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_bat_mm_lbl, ui_text_sub_color(), 0);
     lv_obj_align(s_bat_mm_lbl, LV_ALIGN_TOP_LEFT, 0, 44);
 
     s_bat_state_lbl = lv_label_create(c1);
-    lv_obj_set_style_text_font(s_bat_state_lbl, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(s_bat_state_lbl, lv_color_hex(UI_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(s_bat_state_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_bat_state_lbl, ui_text_dim_color(), 0);
     lv_obj_align(s_bat_state_lbl, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-    /* Card 2: Button ADC */
     lv_obj_t *c2 = ui_create_card(s_scroll, 202, 92, 12, 12);
     s_cards[2] = c2;
     s_adc_lbl = lv_label_create(c2);
-    lv_obj_set_style_text_font(s_adc_lbl, &font_harmony_18, 0);
-    lv_obj_set_style_text_color(s_adc_lbl, lv_color_hex(UI_TEXT), 0);
+    lv_obj_set_style_text_font(s_adc_lbl, &font_sarasa_18, 0);
+    lv_obj_set_style_text_color(s_adc_lbl, ui_text_color(), 0);
     lv_obj_align(s_adc_lbl, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t *a_track = lv_obj_create(c2);
     lv_obj_remove_style_all(a_track);
     lv_obj_set_size(a_track, 178, 6);
     lv_obj_set_style_radius(a_track, 3, 0);
-    lv_obj_set_style_bg_color(a_track, lv_color_hex(UI_TRACK), 0);
+    lv_obj_set_style_bg_color(a_track, ui_track_color(), 0);
     lv_obj_set_style_bg_opa(a_track, LV_OPA_COVER, 0);
     lv_obj_align(a_track, LV_ALIGN_LEFT_MID, 0, 6);
 
@@ -309,28 +314,27 @@ static void system_enter(lv_obj_t *viewport) {
     lv_obj_remove_style_all(s_adc_fill);
     lv_obj_set_size(s_adc_fill, 0, 6);
     lv_obj_set_style_radius(s_adc_fill, 3, 0);
-    lv_obj_set_style_bg_color(s_adc_fill, lv_color_hex(UI_GREEN), 0);
+    lv_obj_set_style_bg_color(s_adc_fill, ui_green_color(), 0);
     lv_obj_set_style_bg_opa(s_adc_fill, LV_OPA_COVER, 0);
 
     s_last_lbl = lv_label_create(c2);
-    lv_label_set_text(s_last_lbl, "LAST  READY");
-    lv_obj_set_style_text_font(s_last_lbl, &font_harmony_14, 0);
+    lv_label_set_text(s_last_lbl, "KEY  --");
+    lv_obj_set_style_text_font(s_last_lbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(s_last_lbl, ui_accent_color(), 0);
     lv_obj_align(s_last_lbl, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-    /* Card 3: Render Benchmark */
-    lv_obj_t *c3 = ui_create_card(s_scroll, 202, 74, 12, 12);
+    lv_obj_t *c3 = ui_create_card(s_scroll, 202, 76, 12, 12);
     s_cards[3] = c3;
     s_anim_lbl = lv_label_create(c3);
-    lv_obj_set_style_text_font(s_anim_lbl, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(s_anim_lbl, lv_color_hex(UI_TEXT_BODY), 0);
+    lv_obj_set_style_text_font(s_anim_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_anim_lbl, ui_text_body_color(), 0);
     lv_obj_align(s_anim_lbl, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t *r_track = lv_obj_create(c3);
     lv_obj_remove_style_all(r_track);
     lv_obj_set_size(r_track, 178, 8);
     lv_obj_set_style_radius(r_track, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(r_track, lv_color_hex(UI_TRACK), 0);
+    lv_obj_set_style_bg_color(r_track, ui_track_color(), 0);
     lv_obj_set_style_bg_opa(r_track, LV_OPA_COVER, 0);
     lv_obj_align(r_track, LV_ALIGN_CENTER, 0, 4);
 
@@ -341,16 +345,16 @@ static void system_enter(lv_obj_t *viewport) {
     lv_obj_set_style_bg_opa(s_runner, LV_OPA_COVER, 0);
 
     lv_obj_t *b_hint = lv_label_create(c3);
-    lv_label_set_text(b_hint, "OK Pause · Dbl Linear/Ease");
-    lv_obj_set_style_text_font(b_hint, &font_harmony_14, 0);
-    lv_obj_set_style_text_color(b_hint, lv_color_hex(UI_TEXT_DIM), 0);
+    lv_label_set_text(b_hint, i18n_str(STR_SYS_BENCH_HINT));
+    lv_obj_set_style_text_font(b_hint, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(b_hint, ui_text_dim_color(), 0);
     lv_obj_align(b_hint, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
     lv_obj_t *rail = lv_obj_create(viewport);
     lv_obj_remove_style_all(rail);
     lv_obj_set_size(rail, 3, 180);
     lv_obj_set_style_radius(rail, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(rail, lv_color_hex(UI_TRACK), 0);
+    lv_obj_set_style_bg_color(rail, ui_track_color(), 0);
     lv_obj_set_style_bg_opa(rail, LV_OPA_COVER, 0);
     lv_obj_align(rail, LV_ALIGN_RIGHT_MID, -5, 0);
 
@@ -365,7 +369,7 @@ static void system_enter(lv_obj_t *viewport) {
     adc_timer_cb(NULL);
     s_adc_timer = lv_timer_create(adc_timer_cb, 100, NULL);
     update_card_focus(false);
-    ui_shell_set_footer_hint("UP/DN Scroll · Hold Back");
+    ui_shell_set_footer_hint(i18n_str(STR_HINT_SYSTEM));
 }
 
 static void system_exit(void) {
@@ -401,7 +405,7 @@ static void system_exit(void) {
 static void system_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
     (void)mv;
     if (s_last_lbl) {
-        lv_label_set_text_fmt(s_last_lbl, "LAST  %s %s", btn_name(btn), ev_name(ev));
+        lv_label_set_text_fmt(s_last_lbl, "KEY  %s %s", btn_name(btn), ev_name(ev));
     }
 
     if (btn == BSP_BTN_OK) {
@@ -438,10 +442,10 @@ static void system_preview(char *buf, size_t len) {
 
 const ui_app_desc_t g_app_system = {
     .id = "system",
-    .title = "System",
-    .subtitle = "Telemetry & Bench",
+    .title_id = STR_APP_SYSTEM,
+    .subtitle_id = STR_SUB_SYSTEM,
     .icon = LV_SYMBOL_DRIVE,
-    .badge_color = 0x4ADE80,
+    .badge_color = 0x10B981,
     .enter = system_enter,
     .exit = system_exit,
     .on_key = system_on_key,
