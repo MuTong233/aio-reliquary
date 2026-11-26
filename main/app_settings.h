@@ -18,6 +18,9 @@ typedef struct {
     uint8_t dark_mode;       // 1=Dark (default), 0=Light
     uint8_t clock_theme;     // 0=Minimal, 1=Big Digital, 2=Analog, 3=Orbital
     uint8_t language;        // 0=EN (default), 1=ZH_CN, 2=JA
+    uint8_t time_24h;        // 1=24h (default), 0=12h
+    uint8_t wifi_enabled;    // 0=Off (default), 1=Placeholder stub enabled
+    uint8_t bt_enabled;      // 0=Off (default), 1=Placeholder stub enabled
 } app_settings_t;
 
 #define APP_ACCENT_COUNT      4U
@@ -26,6 +29,7 @@ typedef struct {
 
 void app_settings_init(void);
 const app_settings_t *app_settings_get(void);
+const char *app_settings_storage_partition(void);
 
 void app_settings_set_backlight(uint8_t pct);
 void app_settings_set_volume(uint8_t pct);
@@ -35,6 +39,9 @@ void app_settings_set_auto_dim(uint8_t idx);
 void app_settings_set_dark_mode(bool dark);
 void app_settings_set_clock_theme(uint8_t idx);
 void app_settings_set_language(uint8_t lang);
+void app_settings_set_time_24h(bool use_24h);
+void app_settings_set_wifi_enabled(bool enabled);
+void app_settings_set_bt_enabled(bool enabled);
 
 uint32_t app_settings_auto_dim_sec(void);
 uint32_t app_settings_accent_hex(void);

@@ -7,7 +7,9 @@
 #include "i18n.h"
 #include "rtc_clock.h"
 #include "sys_stats.h"
+#include "time_fmt.h"
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 #define HOME_PAGE_COUNT 4
@@ -77,6 +79,11 @@ static lv_obj_t *s_aud_vol_lbl;
 static int s_mv_min = -1;
 static int s_mv_max = -1;
 
+static int32_t s_last_hm_key = -1;
+static int s_last_mday = -1;
+static int s_last_cal_yday = -1;
+static char s_last_glance[40];
+
 static void anim_h_cb(void *obj, int32_t h) {
     lv_obj_set_height((lv_obj_t *)obj, h);
 }
@@ -131,34 +138,80 @@ static void update_page_dots(bool animate) {
     }
 }
 
-static void refresh_page0_clock(const struct tm *t, const battery_snapshot_t *bat) {
-    const uint8_t theme = app_settings_get()->clock_theme;
+static void refresh_page0_clock(const struct tm *t) {
+    const app_settings_t *cfg = app_settings_get();
+    const uint8_t theme = cfg->clock_theme;
+    const bool use_24h = (cfg->time_24h != 0U);
     const int w = (t->tm_wday >= 0 && t->tm_wday < 7) ? t->tm_wday : 0;
     const int m = (t->tm_mon >= 0 && t->tm_mon < 12) ? t->tm_mon : 0;
 
-    if (s_hour_lbl) lv_label_set_text_fmt(s_hour_lbl, "%02d", t->tm_hour);
-    if (s_min_lbl) lv_label_set_text_fmt(s_min_lbl, "%02d", t->tm_min);
+    int disp_h = 0;
+    const char *ampm = "";
+    time_fmt_parts(t->tm_hour, use_24h, &disp_h, &ampm);
+
+    const int32_t hm_key = (t->tm_hour << 8) | t->tm_min |
+                           (use_24h ? (1 << 16) : 0) | ((int32_t)theme << 17);
+    const bool hm_changed = (hm_key != s_last_hm_key);
+    const bool mday_changed = (t->tm_mday != s_last_mday);
+
+    if (hm_changed) {
+        s_last_hm_key = hm_key;
+        if (s_hour_lbl) lv_label_set_text_fmt(s_hour_lbl, "%02d", disp_h);
+        if (s_min_lbl) lv_label_set_text_fmt(s_min_lbl, "%02d", t->tm_min);
+        if (s_big_hm_lbl) {
+            lv_label_set_text_fmt(s_big_hm_lbl, "%02d:%02d", disp_h, t->tm_min);
+        }
+        if (s_hand_hour && s_hand_min) {
+            const int32_t cx = 80;
+            const int32_t cy = 80;
+            const int h_step = ((t->tm_hour % 12) * 5) + (t->tm_min / 12);
+            int32_t dx = 0, dy = 0;
+
+            step60_vec(h_step, 38, &dx, &dy);
+            s_hour_pts[0].x = cx;
+            s_hour_pts[0].y = cy;
+            s_hour_pts[1].x = cx + dx;
+            s_hour_pts[1].y = cy + dy;
+            lv_line_set_points(s_hand_hour, s_hour_pts, 2);
+
+            step60_vec(t->tm_min, 56, &dx, &dy);
+            s_min_pts[0].x = cx;
+            s_min_pts[0].y = cy;
+            s_min_pts[1].x = cx + dx;
+            s_min_pts[1].y = cy + dy;
+            lv_line_set_points(s_hand_min, s_min_pts, 2);
+        }
+        if (s_orb_min_arc) {
+            lv_arc_set_value(s_orb_min_arc, (int32_t)(t->tm_min * 100 / 59));
+        }
+        if (s_date_lbl && theme == 2U) {
+            char tbuf[16];
+            time_fmt_hm(t->tm_hour, t->tm_min, use_24h, tbuf, sizeof(tbuf));
+            lv_label_set_text_fmt(s_date_lbl, "%s · %s", i18n_wday_short(w), tbuf);
+        }
+    }
+
+    if (mday_changed) {
+        s_last_mday = t->tm_mday;
+        if (s_date_lbl && theme != 2U) {
+            lv_label_set_text_fmt(s_date_lbl, "%s · %s %02d · %04d",
+                                  i18n_wday_short(w), i18n_month_short(m),
+                                  t->tm_mday, t->tm_year + 1900);
+        }
+    }
+
     if (s_colon_lbl) {
         lv_obj_set_style_text_color(
             s_colon_lbl,
             (t->tm_sec & 1) ? ui_text_dim_color() : ui_text_color(), 0);
     }
-    if (s_big_hm_lbl) {
-        lv_label_set_text_fmt(s_big_hm_lbl, "%02d:%02d", t->tm_hour, t->tm_min);
-    }
     if (s_sec_lbl) {
-        lv_label_set_text_fmt(s_sec_lbl, ":%02d", t->tm_sec);
-        lv_obj_set_style_text_color(s_sec_lbl, ui_accent_color(), 0);
-    }
-    if (s_date_lbl) {
-        if (theme == 2U) {
-            lv_label_set_text_fmt(s_date_lbl, "%s · %02d:%02d",
-                                  i18n_wday_short(w), t->tm_hour, t->tm_min);
+        if (use_24h) {
+            lv_label_set_text_fmt(s_sec_lbl, ":%02d", t->tm_sec);
         } else {
-            lv_label_set_text_fmt(s_date_lbl, "%s · %s %02d · %04d",
-                                  i18n_wday_short(w), i18n_month_short(m),
-                                  t->tm_mday, t->tm_year + 1900);
+            lv_label_set_text_fmt(s_sec_lbl, ":%02d %s", t->tm_sec, ampm);
         }
+        lv_obj_set_style_text_color(s_sec_lbl, ui_accent_color(), 0);
     }
     if (s_sec_fill) {
         const int32_t target_w = ((int32_t)(t->tm_sec + 1) * 184) / 60;
@@ -178,46 +231,28 @@ static void refresh_page0_clock(const struct tm *t, const battery_snapshot_t *ba
         }
     }
     if (s_glance_lbl) {
-        const app_settings_t *cfg = app_settings_get();
-        if (bat->state == BATTERY_STATE_READY && bat->soc >= 0) {
-            lv_label_set_text_fmt(s_glance_lbl, "%s %d%% · %s %u%% · %s %u%%",
-                                  i18n_str(STR_HOME_BAT), bat->soc,
-                                  i18n_str(STR_HOME_BL), (unsigned)cfg->backlight_pct,
-                                  i18n_str(STR_HOME_VOL), (unsigned)cfg->volume_pct);
-        } else {
-            lv_label_set_text_fmt(s_glance_lbl, "%s %u%% · %s %u%%",
-                                  i18n_str(STR_HOME_BL), (unsigned)cfg->backlight_pct,
-                                  i18n_str(STR_HOME_VOL), (unsigned)cfg->volume_pct);
+        char gbuf[40];
+        snprintf(gbuf, sizeof(gbuf), "%s %u%% · %s %u%% · %s",
+                 i18n_str(STR_HOME_BL), (unsigned)cfg->backlight_pct,
+                 i18n_str(STR_HOME_VOL), (unsigned)cfg->volume_pct,
+                 use_24h ? "24h" : "12h");
+        if (strcmp(gbuf, s_last_glance) != 0) {
+            snprintf(s_last_glance, sizeof(s_last_glance), "%s", gbuf);
+            lv_label_set_text(s_glance_lbl, gbuf);
         }
     }
-    if (s_apps_cue_lbl) {
+    if (s_apps_cue_lbl && hm_changed) {
         lv_label_set_text(s_apps_cue_lbl, i18n_str(STR_HOME_OPEN_APPS));
         lv_obj_set_style_text_color(s_apps_cue_lbl, ui_accent_color(), 0);
     }
-    if (s_theme_lbl) {
+    if (s_theme_lbl && hm_changed) {
         lv_label_set_text(s_theme_lbl, i18n_clock_theme_name(theme));
     }
 
-    if (s_hand_hour && s_hand_min && s_hand_sec) {
+    if (s_hand_sec) {
         const int32_t cx = 80;
         const int32_t cy = 80;
-        const int h_step = ((t->tm_hour % 12) * 5) + (t->tm_min / 12);
         int32_t dx = 0, dy = 0;
-
-        step60_vec(h_step, 38, &dx, &dy);
-        s_hour_pts[0].x = cx;
-        s_hour_pts[0].y = cy;
-        s_hour_pts[1].x = cx + dx;
-        s_hour_pts[1].y = cy + dy;
-        lv_line_set_points(s_hand_hour, s_hour_pts, 2);
-
-        step60_vec(t->tm_min, 56, &dx, &dy);
-        s_min_pts[0].x = cx;
-        s_min_pts[0].y = cy;
-        s_min_pts[1].x = cx + dx;
-        s_min_pts[1].y = cy + dy;
-        lv_line_set_points(s_hand_min, s_min_pts, 2);
-
         step60_vec(t->tm_sec, 62, &dx, &dy);
         s_sec_pts[0].x = cx - (dx / 5);
         s_sec_pts[0].y = cy - (dy / 5);
@@ -229,12 +264,11 @@ static void refresh_page0_clock(const struct tm *t, const battery_snapshot_t *ba
     if (s_orb_sec_arc) {
         lv_arc_set_value(s_orb_sec_arc, (int32_t)(t->tm_sec * 100 / 59));
     }
-    if (s_orb_min_arc) {
-        lv_arc_set_value(s_orb_min_arc, (int32_t)(t->tm_min * 100 / 59));
-    }
 }
 
 static void refresh_page1_calendar(const struct tm *t) {
+    if (t->tm_yday == s_last_cal_yday) return;
+    s_last_cal_yday = t->tm_yday;
     const int year = t->tm_year + 1900;
     const int mon = t->tm_mon + 1;
     const int days_in_mon = rtc_days_in_month(year, mon);
@@ -400,13 +434,37 @@ static void refresh_page3_power_audio(const battery_snapshot_t *bat) {
     }
 }
 
+static void refresh_page(int page) {
+    struct tm t;
+    battery_snapshot_t bat;
+    switch (page) {
+    case 0:
+        rtc_clock_get(&t);
+        refresh_page0_clock(&t);
+        break;
+    case 1:
+        rtc_clock_get(&t);
+        refresh_page1_calendar(&t);
+        break;
+    case 2:
+        refresh_page2_vitals();
+        break;
+    case 3:
+        battery_service_get(&bat);
+        refresh_page3_power_audio(&bat);
+        break;
+    default:
+        break;
+    }
+}
+
 static void refresh_all_pages(void) {
     struct tm t;
     rtc_clock_get(&t);
     battery_snapshot_t bat;
     battery_service_get(&bat);
 
-    refresh_page0_clock(&t, &bat);
+    refresh_page0_clock(&t);
     refresh_page1_calendar(&t);
     refresh_page2_vitals();
     refresh_page3_power_audio(&bat);
@@ -517,7 +575,7 @@ static void build_clock_big_digital(lv_obj_t *p) {
     lv_obj_set_style_text_color(s_big_hm_lbl, ui_text_color(), 0);
     lv_obj_align(s_big_hm_lbl, LV_ALIGN_TOP_MID, 0, 28);
 
-    lv_obj_t *sec_pill = ui_create_card(p, 68, 28, 14, 0);
+    lv_obj_t *sec_pill = ui_create_card(p, 96, 28, 14, 0);
     lv_obj_set_style_bg_color(sec_pill, ui_accent_tint_color(), 0);
     lv_obj_set_style_border_color(sec_pill, ui_accent_color(), 0);
     lv_obj_align(sec_pill, LV_ALIGN_TOP_MID, 0, 108);
@@ -837,6 +895,11 @@ static void build_page3(lv_obj_t *p) {
 }
 
 void ui_home_enter(lv_obj_t *viewport) {
+    s_last_hm_key = -1;
+    s_last_mday = -1;
+    s_last_cal_yday = -1;
+    s_last_glance[0] = '\0';
+
     s_pager = lv_obj_create(viewport);
     lv_obj_remove_style_all(s_pager);
     lv_obj_set_size(s_pager, UI_SCREEN_W, UI_VIEWPORT_H);
@@ -927,6 +990,7 @@ void ui_home_exit(void) {
 
 static void scroll_to_page(int next_page) {
     s_page = (next_page + HOME_PAGE_COUNT) % HOME_PAGE_COUNT;
+    refresh_page(s_page);
     if (s_pager) {
         lv_obj_scroll_to_y(s_pager, s_page * UI_VIEWPORT_H, LV_ANIM_ON);
     }
@@ -960,10 +1024,14 @@ void ui_home_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
 }
 
 void ui_home_on_tick(void) {
-    refresh_all_pages();
+    refresh_page(s_page);
 }
 
 void ui_home_refresh_theme(void) {
+    s_last_hm_key = -1;
+    s_last_mday = -1;
+    s_last_cal_yday = -1;
+    s_last_glance[0] = '\0';
     refresh_all_pages();
     update_page_dots(false);
 }

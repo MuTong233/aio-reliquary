@@ -5,6 +5,7 @@ idf_component_register(
          "i18n.c"
          "rtc_clock.c"
          "sys_stats.c"
+         "time_fmt.c"
          "totp_core.c"
          "ui/ui_shell.c"
          "ui/ui_home.c"
@@ -17,6 +18,7 @@ idf_component_register(
          "ui/app_dice.c"
          "ui/app_pong.c"
          "ui/app_totp.c"
+         "ui/app_pets.c"
          "ui/app_system.c"
          "ui/app_settings.c"
          "fonts/font_sarasa_14.c"
@@ -26,5 +28,5 @@ idf_component_register(
          "fonts/font_sarasa_64.c"
     INCLUDE_DIRS "." "fonts" "ui"
     REQUIRES bsp lvgl
-    PRIV_REQUIRES esp_timer esp_system freertos log nvs_flash
+    PRIV_REQUIRES esp_app_format esp_hw_support esp_partition esp_system esp_timer freertos log nvs_flash spi_flash
 )

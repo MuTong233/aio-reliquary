@@ -416,12 +416,6 @@ static void recorder_enter(lv_obj_t *viewport) {
         s_pill_lbls[i] = lbl;
     }
 
-    lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, i18n_str(STR_HINT_RECORDER));
-    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
-
     refresh_pills();
     recorder_ui_timer_cb(NULL);
     s_ui_timer = lv_timer_create(recorder_ui_timer_cb, 50, NULL);

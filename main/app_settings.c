@@ -11,6 +11,8 @@
 
 static const char *TAG = "app_settings";
 static const char *NVS_NS = "reliquary";
+static const char *USER_NVS_PART = "user_nvs";
+static const char *DEFAULT_NVS_PART = "nvs";
 
 typedef struct {
     uint32_t dark_hex;
@@ -37,10 +39,14 @@ static const app_settings_t DEFAULT_SETTINGS = {
     .dark_mode = 1,
     .clock_theme = 0,
     .language = 0,
+    .time_24h = 1,
+    .wifi_enabled = 0,
+    .bt_enabled = 0,
 };
 
 static app_settings_t s_cfg;
 static bool s_nvs_ready = false;
+static const char *s_part_name = "nvs";
 
 static uint8_t clamp_step10(uint8_t pct) {
     if (pct < 10U) return 10U;
@@ -57,52 +63,91 @@ static void validate_settings(app_settings_t *cfg) {
     cfg->dark_mode = cfg->dark_mode ? 1U : 0U;
     if (cfg->clock_theme >= APP_CLOCK_THEME_COUNT) cfg->clock_theme = 0;
     if (cfg->language >= APP_LANG_COUNT) cfg->language = 0;
+    cfg->time_24h = cfg->time_24h ? 1U : 0U;
+    cfg->wifi_enabled = cfg->wifi_enabled ? 1U : 0U;
+    cfg->bt_enabled = cfg->bt_enabled ? 1U : 0U;
+}
+
+static bool load_from_partition(const char *part_name, app_settings_t *cfg) {
+    nvs_handle_t h;
+    if (nvs_open_from_partition(part_name, NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    uint8_t val = 0;
+    if (nvs_get_u8(h, "bl", &val) == ESP_OK) cfg->backlight_pct = val;
+    if (nvs_get_u8(h, "vol", &val) == ESP_OK) cfg->volume_pct = val;
+    if (nvs_get_u8(h, "accent", &val) == ESP_OK) cfg->accent_idx = val;
+    if (nvs_get_u8(h, "sysmon", &val) == ESP_OK) cfg->sysmon_mode = val;
+    if (nvs_get_u8(h, "dim", &val) == ESP_OK) cfg->auto_dim_idx = val;
+    if (nvs_get_u8(h, "dark", &val) == ESP_OK) cfg->dark_mode = val;
+    if (nvs_get_u8(h, "clkthm", &val) == ESP_OK) cfg->clock_theme = val;
+    if (nvs_get_u8(h, "lang", &val) == ESP_OK) cfg->language = val;
+    if (nvs_get_u8(h, "t24h", &val) == ESP_OK) cfg->time_24h = val;
+    if (nvs_get_u8(h, "wifi_en", &val) == ESP_OK) cfg->wifi_enabled = val;
+    if (nvs_get_u8(h, "bt_en", &val) == ESP_OK) cfg->bt_enabled = val;
+    nvs_close(h);
+    return true;
 }
 
 void app_settings_init(void) {
     s_cfg = DEFAULT_SETTINGS;
 
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGW(TAG, "Erasing NVS partition (%s)", esp_err_to_name(err));
+    esp_err_t def_err = nvs_flash_init();
+    if (def_err == ESP_ERR_NVS_NO_FREE_PAGES || def_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGW(TAG, "Erasing default NVS partition (%s)", esp_err_to_name(def_err));
         if (nvs_flash_erase() == ESP_OK) {
-            err = nvs_flash_init();
+            def_err = nvs_flash_init();
         }
     }
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "nvs_flash_init failed: %s (using defaults)", esp_err_to_name(err));
+
+    esp_err_t usr_err = nvs_flash_init_partition(USER_NVS_PART);
+    if (usr_err == ESP_ERR_NVS_NO_FREE_PAGES || usr_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGW(TAG, "Erasing %s partition (%s)", USER_NVS_PART, esp_err_to_name(usr_err));
+        if (nvs_flash_erase_partition(USER_NVS_PART) == ESP_OK) {
+            usr_err = nvs_flash_init_partition(USER_NVS_PART);
+        }
+    }
+
+    if (usr_err == ESP_OK) {
+        s_part_name = USER_NVS_PART;
+        s_nvs_ready = true;
+    } else if (def_err == ESP_OK) {
+        ESP_LOGW(TAG, "user_nvs unavailable (%s), falling back to nvs", esp_err_to_name(usr_err));
+        s_part_name = DEFAULT_NVS_PART;
+        s_nvs_ready = true;
+    } else {
+        ESP_LOGW(TAG, "NVS init failed (default=%s user=%s)",
+                 esp_err_to_name(def_err), esp_err_to_name(usr_err));
+        s_part_name = DEFAULT_NVS_PART;
         s_nvs_ready = false;
         return;
     }
-    s_nvs_ready = true;
 
-    nvs_handle_t h;
-    err = nvs_open(NVS_NS, NVS_READONLY, &h);
-    if (err != ESP_OK) {
-        ESP_LOGI(TAG, "No saved NVS settings yet, using defaults");
-        return;
+    if (!load_from_partition(s_part_name, &s_cfg)) {
+        if (s_part_name == USER_NVS_PART && def_err == ESP_OK &&
+            load_from_partition(DEFAULT_NVS_PART, &s_cfg)) {
+            validate_settings(&s_cfg);
+            app_settings_save();
+            ESP_LOGI(TAG, "Migrated settings from %s to %s", DEFAULT_NVS_PART, USER_NVS_PART);
+        } else {
+            ESP_LOGI(TAG, "No saved settings in %s yet, using defaults", s_part_name);
+            return;
+        }
     }
 
-    uint8_t val = 0;
-    if (nvs_get_u8(h, "bl", &val) == ESP_OK) s_cfg.backlight_pct = val;
-    if (nvs_get_u8(h, "vol", &val) == ESP_OK) s_cfg.volume_pct = val;
-    if (nvs_get_u8(h, "accent", &val) == ESP_OK) s_cfg.accent_idx = val;
-    if (nvs_get_u8(h, "sysmon", &val) == ESP_OK) s_cfg.sysmon_mode = val;
-    if (nvs_get_u8(h, "dim", &val) == ESP_OK) s_cfg.auto_dim_idx = val;
-    if (nvs_get_u8(h, "dark", &val) == ESP_OK) s_cfg.dark_mode = val;
-    if (nvs_get_u8(h, "clkthm", &val) == ESP_OK) s_cfg.clock_theme = val;
-    if (nvs_get_u8(h, "lang", &val) == ESP_OK) s_cfg.language = val;
-    nvs_close(h);
-
     validate_settings(&s_cfg);
-    ESP_LOGI(TAG, "Loaded settings: bl=%u%% vol=%u%% dark=%u clk=%u lang=%u",
-             (unsigned)s_cfg.backlight_pct, (unsigned)s_cfg.volume_pct,
+    ESP_LOGI(TAG, "Loaded settings (%s): bl=%u%% vol=%u%% dark=%u clk=%u lang=%u 24h=%u",
+             s_part_name, (unsigned)s_cfg.backlight_pct, (unsigned)s_cfg.volume_pct,
              (unsigned)s_cfg.dark_mode, (unsigned)s_cfg.clock_theme,
-             (unsigned)s_cfg.language);
+             (unsigned)s_cfg.language, (unsigned)s_cfg.time_24h);
 }
 
 const app_settings_t *app_settings_get(void) {
     return &s_cfg;
+}
+
+const char *app_settings_storage_partition(void) {
+    return s_part_name;
 }
 
 void app_settings_set_backlight(uint8_t pct) {
@@ -141,6 +186,18 @@ void app_settings_set_language(uint8_t lang) {
     s_cfg.language = (lang < APP_LANG_COUNT) ? lang : 0U;
 }
 
+void app_settings_set_time_24h(bool use_24h) {
+    s_cfg.time_24h = use_24h ? 1U : 0U;
+}
+
+void app_settings_set_wifi_enabled(bool enabled) {
+    s_cfg.wifi_enabled = enabled ? 1U : 0U;
+}
+
+void app_settings_set_bt_enabled(bool enabled) {
+    s_cfg.bt_enabled = enabled ? 1U : 0U;
+}
+
 uint32_t app_settings_auto_dim_sec(void) {
     return AUTO_DIM_SECS[s_cfg.auto_dim_idx < 4U ? s_cfg.auto_dim_idx : 0U];
 }
@@ -168,9 +225,10 @@ const char *app_settings_accent_name(uint8_t idx) {
 void app_settings_save(void) {
     if (!s_nvs_ready) return;
     nvs_handle_t h;
-    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    esp_err_t err = nvs_open_from_partition(s_part_name, NVS_NS, NVS_READWRITE, &h);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "nvs_open write failed: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "nvs_open_from_partition(%s) write failed: %s",
+                 s_part_name, esp_err_to_name(err));
         return;
     }
     nvs_set_u8(h, "bl", s_cfg.backlight_pct);
@@ -181,6 +239,9 @@ void app_settings_save(void) {
     nvs_set_u8(h, "dark", s_cfg.dark_mode);
     nvs_set_u8(h, "clkthm", s_cfg.clock_theme);
     nvs_set_u8(h, "lang", s_cfg.language);
+    nvs_set_u8(h, "t24h", s_cfg.time_24h);
+    nvs_set_u8(h, "wifi_en", s_cfg.wifi_enabled);
+    nvs_set_u8(h, "bt_en", s_cfg.bt_enabled);
     err = nvs_commit(h);
     nvs_close(h);
     if (err != ESP_OK) {

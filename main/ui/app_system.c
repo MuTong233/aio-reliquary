@@ -3,6 +3,7 @@
 #include "battery_service.h"
 #include "bsp_button.h"
 #include "bsp_display.h"
+#include "esp_app_desc.h"
 #include "esp_idf_version.h"
 #include "i18n.h"
 #include "sys_stats.h"
@@ -252,10 +253,11 @@ static void system_enter(lv_obj_t *viewport) {
     lv_obj_set_style_text_color(s_sys_lbl, ui_text_sub_color(), 0);
     lv_obj_align(s_sys_lbl, LV_ALIGN_TOP_LEFT, 0, 56);
 
+    const esp_app_desc_t *desc = esp_app_get_description();
     lv_obj_t *ver = lv_label_create(c0);
-    lv_label_set_text_fmt(ver, "LVGL %d.%d.%d · IDF %s",
-                          LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH,
-                          esp_get_idf_version());
+    lv_label_set_text_fmt(ver, "v%s · LVGL %d.%d.%d",
+                          desc ? desc->version : "?",
+                          LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
     lv_obj_set_style_text_font(ver, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(ver, ui_text_dim_color(), 0);
     lv_obj_align(ver, LV_ALIGN_BOTTOM_LEFT, 0, 0);

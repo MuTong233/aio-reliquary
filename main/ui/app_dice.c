@@ -78,7 +78,7 @@ static void refresh_ui(void) {
             lv_label_set_text(s_detail_lbl, i18n_str(STR_DICE_ROLLING));
             lv_obj_set_style_text_color(s_detail_lbl, ui_amber_color(), 0);
         } else if (s_qty == 1) {
-            lv_label_set_text(s_detail_lbl, i18n_str(STR_DICE_TAP_OK));
+            lv_label_set_text_fmt(s_detail_lbl, "1–%u", (unsigned)sides);
             lv_obj_set_style_text_color(s_detail_lbl, ui_text_sub_color(), 0);
         } else {
             char buf[36];
@@ -191,12 +191,6 @@ static void dice_enter(lv_obj_t *viewport) {
     lv_obj_set_style_text_font(s_hist_lbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(s_hist_lbl, ui_text_sub_color(), 0);
     lv_obj_center(s_hist_lbl);
-
-    lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, i18n_str(STR_HINT_DICE));
-    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
 
     refresh_ui();
     ui_shell_set_footer_hint(i18n_str(STR_HINT_DICE));

@@ -4,6 +4,7 @@
 #include "bsp_button.h"
 #include "bsp_display.h"
 #include "bsp_i2c.h"
+#include "esp_app_desc.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -51,13 +52,15 @@ static void tick_1s_timer_cb(lv_timer_t *timer) {
 }
 
 void app_main(void) {
-    ESP_LOGI(TAG, "Boot aio-reliquary | IDF=%s | LVGL=%d.%d.%d | free_heap=%lu B",
+    const esp_app_desc_t *desc = esp_app_get_description();
+    ESP_LOGI(TAG, "Boot aio-reliquary v%s | IDF=%s | LVGL=%d.%d.%d | free_heap=%lu B",
+             desc ? desc->version : "?",
              esp_get_idf_version(),
              LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH,
              (unsigned long)esp_get_free_heap_size());
 
-    rtc_clock_init();
     app_settings_init();
+    rtc_clock_init();
 
     esp_err_t i2c_err = bsp_i2c_init();
     if (i2c_err == ESP_OK) {

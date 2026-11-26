@@ -195,12 +195,6 @@ static void countdown_enter(lv_obj_t *viewport) {
     lv_obj_set_style_text_color(s_preset_lbl, ui_text_body_color(), 0);
     lv_obj_center(s_preset_lbl);
 
-    lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, i18n_str(STR_HINT_COUNTDOWN));
-    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
-
     refresh_ui();
     if (s_running) {
         s_last_us = esp_timer_get_time();

@@ -1,7 +1,9 @@
 #include "ui_app.h"
 #include "ui_theme.h"
+#include "app_settings.h"
 #include "i18n.h"
 #include "rtc_clock.h"
+#include "time_fmt.h"
 #include "totp_core.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -14,13 +16,15 @@ typedef struct {
 } totp_demo_acct_t;
 
 static const totp_demo_acct_t DEMO_ACCOUNTS[] = {
-    { "GitHub (Demo)", "demo@rfc6238",  "12345678901234567890" },
-    { "Cloud (Demo)",  "ops@reliquary", "AIO-RELIQUARY-DEMO-1" },
-    { "Vault (Demo)",  "key@local",     "RELIQUARY-2FA-TEST-2" },
+    { "GitHub", "demo@rfc6238",  "12345678901234567890" },
+    { "Cloud",  "ops@reliquary", "AIO-RELIQUARY-DEMO-1" },
+    { "Vault",  "key@local",     "RELIQUARY-2FA-TEST-2" },
 };
 #define ACCT_COUNT ((int)(sizeof(DEMO_ACCOUNTS) / sizeof(DEMO_ACCOUNTS[0])))
 
 static int s_acct_idx = 0;
+static int s_last_acct = -1;
+static uint32_t s_last_code = UINT32_MAX;
 
 static lv_obj_t *s_issuer_lbl;
 static lv_obj_t *s_acct_lbl;
@@ -37,14 +41,20 @@ static void refresh_totp(void) {
     const uint32_t code = totp_generate(ac->key, 20U, unix_sec, 30U, 6U);
     const uint32_t rem = 30U - (uint32_t)(unix_sec % 30ULL);
 
-    if (s_issuer_lbl) lv_label_set_text(s_issuer_lbl, ac->issuer);
-    if (s_acct_lbl) lv_label_set_text(s_acct_lbl, ac->account);
-    if (s_idx_lbl) lv_label_set_text_fmt(s_idx_lbl, "%d/%d", s_acct_idx + 1, ACCT_COUNT);
+    if (s_acct_idx != s_last_acct) {
+        s_last_acct = s_acct_idx;
+        if (s_issuer_lbl) lv_label_set_text(s_issuer_lbl, ac->issuer);
+        if (s_acct_lbl) lv_label_set_text(s_acct_lbl, ac->account);
+        if (s_idx_lbl) lv_label_set_text_fmt(s_idx_lbl, "%d/%d", s_acct_idx + 1, ACCT_COUNT);
+    }
 
-    if (s_code_lbl) {
-        lv_label_set_text_fmt(s_code_lbl, "%03lu %03lu",
-                              (unsigned long)(code / 1000U),
-                              (unsigned long)(code % 1000U));
+    if (code != s_last_code) {
+        s_last_code = code;
+        if (s_code_lbl) {
+            lv_label_set_text_fmt(s_code_lbl, "%03lu %03lu",
+                                  (unsigned long)(code / 1000U),
+                                  (unsigned long)(code % 1000U));
+        }
     }
 
     lv_color_t col = ui_accent_color();
@@ -61,14 +71,17 @@ static void refresh_totp(void) {
     }
     if (s_note_lbl) {
         struct tm t;
+        char tbuf[16];
         rtc_clock_get(&t);
-        lv_label_set_text_fmt(s_note_lbl, "%02d:%02d:%02d · %s",
-                              t.tm_hour, t.tm_min, t.tm_sec,
-                              i18n_str(STR_TOTP_DEMO_NOTE));
+        time_fmt_hms(t.tm_hour, t.tm_min, t.tm_sec,
+                     app_settings_get()->time_24h != 0U, tbuf, sizeof(tbuf));
+        lv_label_set_text_fmt(s_note_lbl, "RTC %s", tbuf);
     }
 }
 
 static void totp_enter(lv_obj_t *viewport) {
+    s_last_acct = -1;
+    s_last_code = UINT32_MAX;
     lv_obj_t *top = ui_create_card(viewport, 206, 54, 12, 10);
     lv_obj_align(top, LV_ALIGN_TOP_MID, 0, 10);
 
@@ -133,12 +146,6 @@ static void totp_enter(lv_obj_t *viewport) {
     lv_obj_set_style_text_font(s_note_lbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(s_note_lbl, ui_text_sub_color(), 0);
     lv_obj_align(s_note_lbl, LV_ALIGN_TOP_MID, 0, 192);
-
-    lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, i18n_str(STR_HINT_TOTP));
-    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
 
     refresh_totp();
     ui_shell_set_footer_hint(i18n_str(STR_HINT_TOTP));

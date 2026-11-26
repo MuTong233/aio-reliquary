@@ -128,12 +128,6 @@ static void calendar_enter(lv_obj_t *viewport) {
         lv_obj_add_event_cb(btnm, btnm_draw_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
     }
 
-    lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, i18n_str(STR_HINT_CALENDAR));
-    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
-
     refresh_calendar();
     ui_shell_set_footer_hint(i18n_str(STR_HINT_CALENDAR));
 }

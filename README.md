@@ -13,17 +13,18 @@ Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Pa
   - **Page 2 — Desk Calendar**: Large day number, weekday/month, 7-day week strip highlighting today, and month progress bar.
   - **Page 3 — System Vitals**: Dual LVGL arc gauges for CPU % and free heap KB, plus FPS, tasks, DMA max block, and uptime.
   - **Page 4 — Power & Audio Glance**: CW2017 battery SOC arc gauge with mV readout alongside CW2017 and ES8311 status tiles.
-- **Scrollable Animated Application Menu & 10 Apps** (`main/ui/ui_menu.c`):
+- **Scrollable Animated Application Menu & 11 Apps** (`main/ui/ui_menu.c`):
   - **Calendar** (`app_calendar.c`): Interactive monthly `lv_calendar` grid with month stepping and quick jump to today.
   - **Recorder** (`app_recorder.c`): 12-bar live VU visualizer, 2.5 s 16 kHz ES8311 microphone recording with session playback, C5→E5→G5 test chime, and inline volume control.
-  - **Gallery** (`app_gallery.c`): `160×128` RGB565 `lv_canvas` featuring 5 procedural artworks (Aurora Wave, Mandelbrot Relic, Sunset Grid, Starfield Warp, Color Calibration) with live animation/slideshow toggle.
+  - **Gallery** (`app_gallery.c`): `120×160` LUT-accelerated RGB565 `lv_canvas` featuring 8 artworks (Aurora Wave, Metaballs, Sunset Grid, Starfield, Matrix Rain, Ember Fire, Mandelbrot, Color Bars) with **double-click `OK` fullscreen toggle** (`240×320`).
   - **Stopwatch** (`app_stopwatch.c`): Microsecond-accurate `esp_timer` `MM:SS.d` timer, start/pause, up to 4 laps, and scrollable lap list.
   - **Countdown** (`app_countdown.c`): Preset focus timer (`1m–25m`) with arc ring and ES8311 alarm chime.
   - **Dice** (`app_dice.c`): Visual d6 pip die + multi-die polyhedral roller (`d4`–`d100`, `1–4` dice) with roll animation and history.
   - **Pong** (`app_pong.c`): Low-latency arcade Pong vs CPU (`UP`/`DOWN` hold paddle control, first to 7).
   - **TOTP 2FA** (`app_totp.c`): RFC 6238 SHA-1 6-digit authenticator demo with 30 s countdown bar.
+  - **Pets** (`app_pets.c`): Stage 3 PRTS Arknights deskpet preview (`Relax / Interact / Move / Sit / Sleep` states) ahead of Stage 4 sprite streaming.
   - **System** (`app_system.c`): 4 scrollable telemetry & diagnostic cards (Perf & Memory, CW2017 Battery, Live GPIO0 Button ADC Monitor, and Render Benchmark).
-  - **Settings** (`app_settings.c`): NVS-persisted configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, and Reset Defaults.
+  - **Settings** (`app_settings.c`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, Network (Wi-Fi/BT placeholder), About (Firmware `v0.3.0`, Chip/SN/MAC, Storage/DRAM), and Reset Defaults.
 
 ## Controls
 
@@ -84,19 +85,20 @@ python -m esptool --chip esp32c3 -p /dev/ttyACM0 -b 460800 --before default-rese
 aio-reliquary/
 ├── AGENTS.md                 # Repository guidelines for AI assistants
 ├── CMakeLists.txt
-├── partitions.csv            # nvs (24 KB), phy_init (4 KB), factory (0x7F0000)
+├── partitions.csv            # nvs (24 KB), phy_init (4 KB), factory (0x7D0000), user_nvs (128 KB)
 ├── sdkconfig.defaults        # ESP32-C3, 8 MB DIO, LVGL 9.6 + Sysmon defaults
 ├── components/
 │   ├── bsp/                  # Reusable board support drivers (display, LVGL, audio, ADC keys, I2C, battery)
 │   └── lvgl/                 # Symlink to LVGL 9.6.0
 ├── main/
 │   ├── main.c                # App initialization & button/tick timers
-│   ├── app_settings.[ch]     # NVS-persisted settings & accent themes
-│   ├── rtc_clock.[ch]        # Internal RTC clock & date helpers
+│   ├── app_settings.[ch]     # 128 KB user_nvs settings & accent themes
+│   ├── rtc_clock.[ch]        # Internal RTC clock & user_nvs persistence
+│   ├── time_fmt.[ch]         # Pure-C 12h/24h time formatting helpers
 │   ├── battery_service.[ch]  # Background CW2017 polling task
 │   ├── sys_stats.[ch]        # FreeRTOS CPU/heap/DMA/uptime sampler
-│   ├── fonts/                # HarmonyOS Sans SC rasterized C fonts (14/18/28/48)
-│   └── ui/                   # Shell, Home pages, App Menu, and 6 applications
+│   ├── fonts/                # Sarasa UI SC rasterized C fonts (14/18/28/48/64)
+│   └── ui/                   # Shell, Home pages, App Menu, and 11 applications
 └── tools/
     ├── build.sh              # Build, merge, verify, and optional NVS backup import
     ├── import_backup_nvs.py  # Extracts NVS/PHY from vendor *-full-flash.bin dumps

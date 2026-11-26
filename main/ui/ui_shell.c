@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "i18n.h"
 #include "rtc_clock.h"
+#include "time_fmt.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -21,6 +22,7 @@ typedef enum {
 static bool s_audio_ready = false;
 static ui_mode_t s_mode = UI_MODE_HOME;
 static int s_active_app = -1;
+static bool s_fullscreen = false;
 
 static lv_obj_t *s_root_scr;
 static lv_obj_t *s_status_bar;
@@ -39,6 +41,10 @@ static lv_obj_t *s_footer_hint;
 static char s_custom_title[32];
 static char s_footer_text[48];
 static bool s_rec_active = false;
+
+static char s_last_status_str[48];
+static int s_last_bat_soc = -2;
+static int s_last_bat_state = -1;
 
 static uint32_t s_idle_sec = 0;
 static bool s_is_dimmed = false;
@@ -67,58 +73,76 @@ static void outgoing_anim_done_cb(lv_anim_t *a) {
 }
 
 static void refresh_status_bar(void) {
-    if (!s_root_scr) return;
+    if (!s_root_scr || s_fullscreen) return;
 
     struct tm tm_now;
     rtc_clock_get(&tm_now);
+    const bool use_24h = (app_settings_get()->time_24h != 0U);
+    char tbuf[16];
+    time_fmt_hm(tm_now.tm_hour, tm_now.tm_min, use_24h, tbuf, sizeof(tbuf));
 
+    char next_status[48];
     if (s_mode == UI_MODE_HOME) {
         const char *home_lbl = ui_home_status_label();
         if (home_lbl && home_lbl[0] != '\0') {
-            lv_label_set_text(s_status_lbl, home_lbl);
+            snprintf(next_status, sizeof(next_status), "%s", home_lbl);
         } else {
-            lv_label_set_text_fmt(s_status_lbl, "%02d:%02d", tm_now.tm_hour, tm_now.tm_min);
+            snprintf(next_status, sizeof(next_status), "%s", tbuf);
         }
     } else if (s_mode == UI_MODE_MENU) {
-        lv_label_set_text_fmt(s_status_lbl, "%s · %02d:%02d",
-                              i18n_str(STR_SHELL_APPS), tm_now.tm_hour, tm_now.tm_min);
+        snprintf(next_status, sizeof(next_status), "%s · %s", i18n_str(STR_SHELL_APPS), tbuf);
     } else if (s_custom_title[0] != '\0') {
-        lv_label_set_text(s_status_lbl, s_custom_title);
+        snprintf(next_status, sizeof(next_status), "%s", s_custom_title);
     } else {
         const ui_app_desc_t *app = ui_menu_get_app(s_active_app);
-        lv_label_set_text(s_status_lbl, app ? i18n_str(app->title_id) : "APP");
+        snprintf(next_status, sizeof(next_status), "%s", app ? i18n_str(app->title_id) : "APP");
+    }
+
+    if (strcmp(next_status, s_last_status_str) != 0) {
+        snprintf(s_last_status_str, sizeof(s_last_status_str), "%s", next_status);
+        lv_label_set_text(s_status_lbl, next_status);
     }
 
     battery_snapshot_t bat;
     battery_service_get(&bat);
-    if (bat.state == BATTERY_STATE_READY && bat.soc >= 0) {
-        lv_color_t c = ui_green_color();
-        const char *sym = LV_SYMBOL_BATTERY_FULL;
-        if (bat.soc <= 15) {
-            c = ui_red_color();
-            sym = LV_SYMBOL_BATTERY_EMPTY;
-        } else if (bat.soc <= 30) {
-            c = ui_amber_color();
-            sym = LV_SYMBOL_BATTERY_1;
-        } else if (bat.soc <= 60) {
-            sym = LV_SYMBOL_BATTERY_2;
-        } else if (bat.soc <= 85) {
-            sym = LV_SYMBOL_BATTERY_3;
+    const int cur_soc = (bat.state == BATTERY_STATE_READY && bat.soc >= 0) ? bat.soc : -1;
+    const int cur_state = (int)bat.state;
+    if (cur_soc != s_last_bat_soc || cur_state != s_last_bat_state) {
+        s_last_bat_soc = cur_soc;
+        s_last_bat_state = cur_state;
+        if (cur_soc >= 0) {
+            lv_color_t c = ui_green_color();
+            const char *sym = LV_SYMBOL_BATTERY_FULL;
+            if (cur_soc <= 15) {
+                c = ui_red_color();
+                sym = LV_SYMBOL_BATTERY_EMPTY;
+            } else if (cur_soc <= 30) {
+                c = ui_amber_color();
+                sym = LV_SYMBOL_BATTERY_1;
+            } else if (cur_soc <= 60) {
+                sym = LV_SYMBOL_BATTERY_2;
+            } else if (cur_soc <= 85) {
+                sym = LV_SYMBOL_BATTERY_3;
+            }
+            lv_label_set_text(s_bat_icon_lbl, sym);
+            lv_obj_set_style_text_color(s_bat_icon_lbl, c, 0);
+            lv_label_set_text_fmt(s_bat_pct_lbl, "%d%%", cur_soc);
+            lv_obj_set_style_text_color(s_bat_pct_lbl, c, 0);
+        } else {
+            lv_label_set_text(s_bat_icon_lbl, LV_SYMBOL_BATTERY_EMPTY);
+            lv_obj_set_style_text_color(s_bat_icon_lbl, ui_text_dim_color(), 0);
+            lv_label_set_text(s_bat_pct_lbl, "--");
+            lv_obj_set_style_text_color(s_bat_pct_lbl, ui_text_dim_color(), 0);
         }
-        lv_label_set_text(s_bat_icon_lbl, sym);
-        lv_obj_set_style_text_color(s_bat_icon_lbl, c, 0);
-        lv_label_set_text_fmt(s_bat_pct_lbl, "%d%%", bat.soc);
-        lv_obj_set_style_text_color(s_bat_pct_lbl, c, 0);
-    } else {
-        lv_label_set_text(s_bat_icon_lbl, LV_SYMBOL_BATTERY_EMPTY);
-        lv_obj_set_style_text_color(s_bat_icon_lbl, ui_text_dim_color(), 0);
-        lv_label_set_text(s_bat_pct_lbl, "--");
-        lv_obj_set_style_text_color(s_bat_pct_lbl, ui_text_dim_color(), 0);
     }
 }
 
 static void refresh_footer_visibility(void) {
     if (!s_footer_hint) return;
+    if (s_fullscreen) {
+        lv_obj_set_hidden(s_footer_hint, true);
+        return;
+    }
     const sysmon_mode_t sm = (sysmon_mode_t)app_settings_get()->sysmon_mode;
     if (sm == SYSMON_MODE_OFF) {
         lv_label_set_text(s_footer_hint, s_footer_text);
@@ -130,6 +154,9 @@ static void refresh_footer_visibility(void) {
 }
 
 static void exit_current_view(void) {
+    if (s_fullscreen) {
+        ui_shell_set_fullscreen(false);
+    }
     if (s_mode == UI_MODE_HOME) {
         ui_home_exit();
     } else if (s_mode == UI_MODE_MENU) {
@@ -307,6 +334,10 @@ void ui_shell_init(void) {
         lv_obj_delete(old_scr);
     }
 
+    s_last_status_str[0] = '\0';
+    s_last_bat_soc = -2;
+    s_last_bat_state = -1;
+    s_fullscreen = false;
     switch_view(UI_MODE_HOME, -1, 0);
     ui_shell_apply_theme();
 }
@@ -355,6 +386,47 @@ void ui_shell_set_rec_indicator(bool active) {
     lv_obj_set_hidden(s_rec_pill, !active);
 }
 
+void ui_shell_set_fullscreen(bool enabled) {
+    if (s_fullscreen == enabled) return;
+    s_fullscreen = enabled;
+    if (!s_root_scr || !s_viewport) return;
+
+    if (enabled) {
+        if (s_status_bar) lv_obj_set_hidden(s_status_bar, true);
+        if (s_footer_hint) lv_obj_set_hidden(s_footer_hint, true);
+#if LV_USE_SYSMON
+        lv_display_t *disp = lv_display_get_default();
+        if (disp) {
+#if LV_USE_PERF_MONITOR
+            lv_sysmon_hide_performance(disp);
+#endif
+#if LV_USE_MEM_MONITOR
+            lv_sysmon_hide_memory(disp);
+#endif
+        }
+#endif
+        lv_obj_set_pos(s_viewport, 0, 0);
+        lv_obj_set_size(s_viewport, UI_SCREEN_W, UI_SCREEN_H);
+        if (s_active_view) {
+            lv_obj_set_size(s_active_view, UI_SCREEN_W, UI_SCREEN_H);
+        }
+    } else {
+        if (s_status_bar) lv_obj_set_hidden(s_status_bar, false);
+        lv_obj_set_pos(s_viewport, 0, UI_VIEWPORT_Y);
+        lv_obj_set_size(s_viewport, UI_SCREEN_W, UI_VIEWPORT_H);
+        if (s_active_view) {
+            lv_obj_set_size(s_active_view, UI_SCREEN_W, UI_VIEWPORT_H);
+        }
+        s_last_status_str[0] = '\0';
+        refresh_status_bar();
+        ui_shell_apply_sysmon();
+    }
+}
+
+bool ui_shell_is_fullscreen(void) {
+    return s_fullscreen;
+}
+
 void ui_shell_apply_theme(void) {
     if (s_root_scr) {
         ui_style_screen(s_root_scr);
@@ -376,6 +448,9 @@ void ui_shell_apply_theme(void) {
         lv_obj_set_style_border_color(s_rec_pill, ui_red_color(), 0);
         lv_obj_set_style_text_color(s_rec_lbl, ui_red_color(), 0);
     }
+    s_last_status_str[0] = '\0';
+    s_last_bat_soc = -2;
+    s_last_bat_state = -1;
     ui_shell_reload_view();
     ui_shell_apply_sysmon();
 }
@@ -466,6 +541,12 @@ void ui_shell_handle_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
     }
 
     if (btn == BSP_BTN_OK && ev == BSP_BTN_LONG) {
+        if (s_mode == UI_MODE_APP) {
+            const ui_app_desc_t *app = ui_menu_get_app(s_active_app);
+            if (app && app->on_back && app->on_back()) {
+                return;
+            }
+        }
         ui_shell_go_back();
         return;
     }
@@ -492,6 +573,7 @@ void ui_shell_tick_1s(void) {
         s_idle_sec = 0;
     }
 
+    rtc_clock_tick_1s();
     refresh_status_bar();
 
     if (s_mode == UI_MODE_HOME) {

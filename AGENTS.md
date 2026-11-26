@@ -20,7 +20,7 @@
   ```
 - `tools/import_backup_nvs.py` extracts only `nvs` (and non-blank `phy_init`) from `${FOLOTOY_BACKUP_DIR:-$HOME/Documents/FoloToy恢复出厂备份}` and explicitly ignores `cardid`; never share `build/aio-reliquary-local-with-nvs.bin`.
 - After changing `sdkconfig.defaults`, pass `--clean-config` (or remove `sdkconfig`) before `idf.py build` so Kconfig regenerates cleanly.
-- **Partitions** (`partitions.csv`): `nvs` (`0x9000`, `0x6000`), `phy_init` (`0xF000`, `0x1000`), `factory` (`0x10000`, `0x7F0000`).
+- **Partitions** (`partitions.csv`): `nvs` (`0x9000`, `0x6000`), `phy_init` (`0xF000`, `0x1000`), `factory` (`0x10000`, `0x7D0000`), `user_nvs` (`0x7E0000`, `0x20000` — 128 KB persistent settings/RTC storage preserved across firmware reflashes).
 - **Flashing policy**: Never flash automatically without user approval; no prior Flash readback backup is required. `build/aio-reliquary-full.bin` (at `0x0`) is the complete single-file image for blank/full refresh and may reset NVS; use segmented `idf.py flash` to preserve NVS during development.
 
 ## Hardware Baseline (`components/bsp/include/bsp_pins.h` is source of truth)
@@ -36,9 +36,9 @@
 
 ## Software Architecture & UI Invariants
 
-- **Layer split**: Reusable drivers stay in `components/bsp/`; app services and UI live in `main/` (`main.c`, `app_settings.c`, `i18n.c`, `totp_core.c`, `rtc_clock.c`, `battery_service.c`, `sys_stats.c`, `ui/ui_shell.c`, `ui/ui_home.c`, `ui/ui_menu.c`, `ui/app_*.c`).
-- **LVGL 9.6.0 & Sysmon**: `CONFIG_LV_USE_BUILTIN_MALLOC=y` (`90112` B) enables `LV_USE_SYSMON` (`PERF` + `MEM` monitors ON by default in the bottom `y=286..320` safe strip). Use `lv_obj_set_hidden()`, `lv_obj_set_scrollable()`, and `lv_obj_set_clickable()` instead of deprecated `lv_obj_add_flag()` / `lv_obj_clear_flag()`.
-- **Themes & i18n**: Supports global Dark/Light mode, 4 accents, 4 Home clock themes (`Minimal`, `Big Digital`, `Analog`, `Orbital`), and EN / ZH-CN / JA via `main/i18n.c`. Always use `ui_*_color()` helpers instead of hardcoded dark colors.
+- **Layer split**: Reusable drivers stay in `components/bsp/`; app services and UI live in `main/` (`main.c`, `app_settings.c`, `i18n.c`, `time_fmt.c`, `totp_core.c`, `rtc_clock.c`, `battery_service.c`, `sys_stats.c`, `ui/ui_shell.c`, `ui/ui_home.c`, `ui/ui_menu.c`, `ui/app_*.c`).
+- **LVGL 9.6.0 & Sysmon**: `CONFIG_LV_USE_BUILTIN_MALLOC=y` (`90112` B) enables `LV_USE_SYSMON` (`PERF` + `MEM` monitors ON by default in the bottom `y=286..320` safe strip). Use `lv_obj_set_hidden()`, `lv_obj_set_scrollable()`, `lv_obj_set_clickable()`, and `lv_obj_set_state()` instead of deprecated `lv_obj_add_flag()` / `lv_obj_clear_flag()`.
+- **Themes, Time & i18n**: Supports `24h` (default) / `12h` time format, global Dark/Light mode, 4 accents, 4 Home clock themes (`Minimal`, `Big Digital`, `Analog`, `Orbital`), and EN / ZH-CN / JA via `main/i18n.c`. Always use `ui_*_color()` helpers instead of hardcoded dark colors. App version is set in `CMakeLists.txt` (`PROJECT_VER` = `0.3.0`).
 - **Concurrency & lifecycle**:
   - LVGL is not thread-safe; hold `bsp_lvgl_lock()` outside the LVGL task.
   - Button callbacks run in `esp_timer` and must only enqueue messages.

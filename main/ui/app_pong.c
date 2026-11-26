@@ -44,6 +44,11 @@ static lv_obj_t *s_overlay_pill;
 static lv_obj_t *s_overlay_lbl;
 static lv_timer_t *s_timer;
 
+static int s_last_score_you = -1;
+static int s_last_score_cpu = -1;
+static int s_last_rally = -1;
+static pong_state_t s_last_hud_state = (pong_state_t)-1;
+
 static void reset_ball(int dir) {
     s_ball_xq = ((FIELD_W - BALL_SZ) / 2) << Q_SHIFT;
     s_ball_yq = ((FIELD_H - BALL_SZ) / 2) << Q_SHIFT;
@@ -61,38 +66,57 @@ static void reset_match(void) {
     s_state = PONG_READY;
 }
 
-static void refresh_hud_and_objs(void) {
-    if (s_score_you_lbl) {
-        lv_label_set_text_fmt(s_score_you_lbl, "%s %d", i18n_str(STR_PONG_YOU), s_score_you);
-        lv_obj_set_style_text_color(s_score_you_lbl, ui_accent_color(), 0);
-    }
-    if (s_score_cpu_lbl) {
-        lv_label_set_text_fmt(s_score_cpu_lbl, "%d %s", s_score_cpu, i18n_str(STR_PONG_CPU));
-        lv_obj_set_style_text_color(s_score_cpu_lbl, ui_red_color(), 0);
-    }
-    if (s_rally_lbl) {
-        lv_label_set_text_fmt(s_rally_lbl, "%s %d", i18n_str(STR_PONG_RALLY), s_rally);
-    }
+static void refresh_sprites(void) {
     if (s_pad_you) lv_obj_set_y(s_pad_you, s_you_y);
     if (s_pad_cpu) lv_obj_set_y(s_pad_cpu, s_cpu_y);
     if (s_ball) lv_obj_set_pos(s_ball, s_ball_xq >> Q_SHIFT, s_ball_yq >> Q_SHIFT);
+}
 
-    if (s_overlay_pill && s_overlay_lbl) {
-        if (s_state == PONG_PLAYING) {
-            lv_obj_set_hidden(s_overlay_pill, true);
-        } else {
-            lv_obj_set_hidden(s_overlay_pill, false);
-            if (s_state == PONG_READY) {
-                lv_label_set_text(s_overlay_lbl, i18n_str(STR_PONG_READY));
-            } else if (s_state == PONG_PAUSED) {
-                lv_label_set_text(s_overlay_lbl, i18n_str(STR_PONG_PAUSED));
+static void refresh_hud(void) {
+    if (s_score_you != s_last_score_you) {
+        s_last_score_you = s_score_you;
+        if (s_score_you_lbl) {
+            lv_label_set_text_fmt(s_score_you_lbl, "%s %d", i18n_str(STR_PONG_YOU), s_score_you);
+            lv_obj_set_style_text_color(s_score_you_lbl, ui_accent_color(), 0);
+        }
+    }
+    if (s_score_cpu != s_last_score_cpu) {
+        s_last_score_cpu = s_score_cpu;
+        if (s_score_cpu_lbl) {
+            lv_label_set_text_fmt(s_score_cpu_lbl, "%d %s", s_score_cpu, i18n_str(STR_PONG_CPU));
+            lv_obj_set_style_text_color(s_score_cpu_lbl, ui_red_color(), 0);
+        }
+    }
+    if (s_rally != s_last_rally) {
+        s_last_rally = s_rally;
+        if (s_rally_lbl) {
+            lv_label_set_text_fmt(s_rally_lbl, "%s %d", i18n_str(STR_PONG_RALLY), s_rally);
+        }
+    }
+    if (s_state != s_last_hud_state) {
+        s_last_hud_state = s_state;
+        if (s_overlay_pill && s_overlay_lbl) {
+            if (s_state == PONG_PLAYING) {
+                lv_obj_set_hidden(s_overlay_pill, true);
             } else {
-                lv_label_set_text(s_overlay_lbl,
-                                  (s_score_you >= WIN_SCORE) ? i18n_str(STR_PONG_WIN)
-                                                             : i18n_str(STR_PONG_LOSE));
+                lv_obj_set_hidden(s_overlay_pill, false);
+                if (s_state == PONG_READY) {
+                    lv_label_set_text(s_overlay_lbl, i18n_str(STR_PONG_READY));
+                } else if (s_state == PONG_PAUSED) {
+                    lv_label_set_text(s_overlay_lbl, i18n_str(STR_PONG_PAUSED));
+                } else {
+                    lv_label_set_text(s_overlay_lbl,
+                                      (s_score_you >= WIN_SCORE) ? i18n_str(STR_PONG_WIN)
+                                                                 : i18n_str(STR_PONG_LOSE));
+                }
             }
         }
     }
+}
+
+static void refresh_hud_and_objs(void) {
+    refresh_sprites();
+    refresh_hud();
 }
 
 static void pong_step(lv_timer_t *t) {
@@ -169,12 +193,20 @@ static void pong_step(lv_timer_t *t) {
         }
     }
 
-    refresh_hud_and_objs();
+    refresh_sprites();
+    if (s_rally != s_last_rally || s_score_you != s_last_score_you ||
+        s_score_cpu != s_last_score_cpu || s_state != s_last_hud_state) {
+        refresh_hud();
+    }
 }
 
 static void pong_enter(lv_obj_t *viewport) {
     s_up_held = false;
     s_down_held = false;
+    s_last_score_you = -1;
+    s_last_score_cpu = -1;
+    s_last_rally = -1;
+    s_last_hud_state = (pong_state_t)-1;
     reset_match();
 
     lv_obj_t *hud = lv_obj_create(viewport);
@@ -237,12 +269,6 @@ static void pong_enter(lv_obj_t *viewport) {
     lv_obj_set_style_text_font(s_overlay_lbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(s_overlay_lbl, ui_text_color(), 0);
     lv_obj_center(s_overlay_lbl);
-
-    lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, i18n_str(STR_HINT_PONG));
-    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
 
     refresh_hud_and_objs();
     s_timer = lv_timer_create(pong_step, 25, NULL);

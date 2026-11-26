@@ -23,6 +23,10 @@ static lv_obj_t *s_laps_list;
 static lv_obj_t *s_lap_lbls[MAX_LAPS];
 static lv_timer_t *s_timer;
 
+static uint32_t s_last_total_s = UINT32_MAX;
+static uint32_t s_last_tenths = UINT32_MAX;
+static int s_last_state_kind = -1;
+
 static uint32_t get_elapsed_ms(void) {
     int64_t total_us = s_accum_us;
     if (s_running) {
@@ -39,29 +43,39 @@ static void refresh_display(void) {
     const uint32_t secs = total_s % 60U;
     const uint32_t tenths = (ms % 1000U) / 100U;
 
-    if (s_mmss_lbl) {
-        lv_label_set_text_fmt(s_mmss_lbl, "%02lu:%02lu",
-                              (unsigned long)mins, (unsigned long)secs);
+    if (total_s != s_last_total_s) {
+        s_last_total_s = total_s;
+        if (s_mmss_lbl) {
+            lv_label_set_text_fmt(s_mmss_lbl, "%02lu:%02lu",
+                                  (unsigned long)mins, (unsigned long)secs);
+        }
     }
-    if (s_tenth_lbl) {
-        lv_label_set_text_fmt(s_tenth_lbl, ".%lu", (unsigned long)tenths);
-        lv_obj_set_style_text_color(s_tenth_lbl, ui_accent_color(), 0);
+    if (tenths != s_last_tenths) {
+        s_last_tenths = tenths;
+        if (s_tenth_lbl) {
+            lv_label_set_text_fmt(s_tenth_lbl, ".%lu", (unsigned long)tenths);
+            lv_obj_set_style_text_color(s_tenth_lbl, ui_accent_color(), 0);
+        }
     }
     if (s_prog_fill) {
         const int32_t sec_ms = (int32_t)(ms % 60000U);
         lv_obj_set_width(s_prog_fill, (182 * sec_ms) / 60000);
         lv_obj_set_style_bg_color(s_prog_fill, ui_accent_color(), 0);
     }
-    if (s_state_lbl) {
-        if (s_running) {
-            lv_label_set_text(s_state_lbl, i18n_str(STR_SW_RUNNING));
-            lv_obj_set_style_text_color(s_state_lbl, ui_green_color(), 0);
-        } else if (ms > 0) {
-            lv_label_set_text(s_state_lbl, i18n_str(STR_SW_PAUSED));
-            lv_obj_set_style_text_color(s_state_lbl, ui_amber_color(), 0);
-        } else {
-            lv_label_set_text(s_state_lbl, i18n_str(STR_SW_READY));
-            lv_obj_set_style_text_color(s_state_lbl, ui_text_sub_color(), 0);
+    const int state_kind = s_running ? 2 : (ms > 0 ? 1 : 0);
+    if (state_kind != s_last_state_kind) {
+        s_last_state_kind = state_kind;
+        if (s_state_lbl) {
+            if (state_kind == 2) {
+                lv_label_set_text(s_state_lbl, i18n_str(STR_SW_RUNNING));
+                lv_obj_set_style_text_color(s_state_lbl, ui_green_color(), 0);
+            } else if (state_kind == 1) {
+                lv_label_set_text(s_state_lbl, i18n_str(STR_SW_PAUSED));
+                lv_obj_set_style_text_color(s_state_lbl, ui_amber_color(), 0);
+            } else {
+                lv_label_set_text(s_state_lbl, i18n_str(STR_SW_READY));
+                lv_obj_set_style_text_color(s_state_lbl, ui_text_sub_color(), 0);
+            }
         }
     }
 }
@@ -97,6 +111,10 @@ static void sw_timer_cb(lv_timer_t *t) {
 }
 
 static void stopwatch_enter(lv_obj_t *viewport) {
+    s_last_total_s = UINT32_MAX;
+    s_last_tenths = UINT32_MAX;
+    s_last_state_kind = -1;
+
     lv_obj_t *hero = ui_create_card(viewport, 206, 114, 14, 10);
     lv_obj_align(hero, LV_ALIGN_TOP_MID, 0, 10);
 
@@ -149,12 +167,6 @@ static void stopwatch_enter(lv_obj_t *viewport) {
         lv_obj_set_style_text_font(lbl, &font_sarasa_14, 0);
         s_lap_lbls[i] = lbl;
     }
-
-    lv_obj_t *hint = lv_label_create(viewport);
-    lv_label_set_text(hint, i18n_str(STR_HINT_STOPWATCH));
-    lv_obj_set_style_text_font(hint, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(hint, ui_text_dim_color(), 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -4);
 
     refresh_display();
     refresh_laps();
