@@ -1,0 +1,36 @@
+# ESP-IDF / CMake / Component Manager
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+
+# Caches, editor, Python & OS artifacts
+.cache/
+.vscode/
+.DS_Store
+__pycache__/
+*.py[cod]
+*.swp
+*~
+
+# Firmware binaries, debug maps & logs
+*.bin
+*.elf
+*.map
+*.hex
+*.uf2
+*.log
+
+# Local secrets, device identity & vendor backups
+secrets/
+local-secrets/
+*secret*
+*backup*
+*cardid*
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12

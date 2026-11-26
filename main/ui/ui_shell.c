@@ -1,0 +1,498 @@
+#include "ui_app.h"
+#include "ui_theme.h"
+#include "app_settings.h"
+#include "battery_service.h"
+#include "bsp_display.h"
+#include "rtc_clock.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+typedef enum {
+    UI_MODE_HOME = 0,
+    UI_MODE_MENU,
+    UI_MODE_APP,
+} ui_mode_t;
+
+#define VIEW_SLIDE_MS 200U
+
+static bool s_audio_ready = false;
+static ui_mode_t s_mode = UI_MODE_HOME;
+static int s_active_app = -1;
+
+static lv_obj_t *s_root_scr;
+static lv_obj_t *s_status_bar;
+static lv_obj_t *s_status_dot;
+static lv_obj_t *s_status_lbl;
+static lv_obj_t *s_rec_pill;
+static lv_obj_t *s_bat_icon_lbl;
+static lv_obj_t *s_bat_pct_lbl;
+
+static lv_obj_t *s_viewport;
+static lv_obj_t *s_active_view;
+static lv_obj_t *s_outgoing_view;
+static lv_obj_t *s_footer_hint;
+
+static char s_custom_title[24];
+static char s_footer_text[40] = "UP/DN Scroll · OK Apps";
+static bool s_rec_active = false;
+
+static uint32_t s_idle_sec = 0;
+static bool s_is_dimmed = false;
+static bool s_wake_swallow = false;
+
+bool ui_is_audio_ready(void) {
+    return s_audio_ready;
+}
+
+void ui_set_audio_ready(bool ready) {
+    s_audio_ready = ready;
+}
+
+static void anim_x_cb(void *obj, int32_t x) {
+    lv_obj_set_x((lv_obj_t *)obj, x);
+}
+
+static void outgoing_anim_done_cb(lv_anim_t *a) {
+    lv_obj_t *obj = (lv_obj_t *)a->var;
+    if (obj == s_outgoing_view) {
+        s_outgoing_view = NULL;
+    }
+    if (obj) {
+        lv_obj_delete(obj);
+    }
+}
+
+static void format_upper(char *dst, size_t len, const char *src) {
+    if (!dst || len == 0) return;
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t i = 0;
+    for (; i + 1 < len && src[i] != '\0'; i++) {
+        dst[i] = (char)toupper((unsigned char)src[i]);
+    }
+    dst[i] = '\0';
+}
+
+static void refresh_status_bar(void) {
+    if (!s_root_scr) return;
+
+    struct tm tm_now;
+    rtc_clock_get(&tm_now);
+
+    if (s_mode == UI_MODE_HOME) {
+        const char *home_lbl = ui_home_status_label();
+        if (home_lbl && home_lbl[0] != '\0') {
+            lv_label_set_text(s_status_lbl, home_lbl);
+        } else {
+            lv_label_set_text_fmt(s_status_lbl, "%02d:%02d", tm_now.tm_hour, tm_now.tm_min);
+        }
+    } else if (s_mode == UI_MODE_MENU) {
+        lv_label_set_text_fmt(s_status_lbl, "APPS · %02d:%02d", tm_now.tm_hour, tm_now.tm_min);
+    } else if (s_custom_title[0] != '\0') {
+        lv_label_set_text(s_status_lbl, s_custom_title);
+    } else {
+        const ui_app_desc_t *app = ui_menu_get_app(s_active_app);
+        char upper[24];
+        format_upper(upper, sizeof(upper), app ? app->title : "APP");
+        lv_label_set_text(s_status_lbl, upper);
+    }
+
+    battery_snapshot_t bat;
+    battery_service_get(&bat);
+    if (bat.state == BATTERY_STATE_READY && bat.soc >= 0) {
+        lv_color_t c = lv_color_hex(UI_GREEN);
+        const char *sym = LV_SYMBOL_BATTERY_FULL;
+        if (bat.soc <= 15) {
+            c = lv_color_hex(UI_RED);
+            sym = LV_SYMBOL_BATTERY_EMPTY;
+        } else if (bat.soc <= 30) {
+            c = lv_color_hex(UI_AMBER);
+            sym = LV_SYMBOL_BATTERY_1;
+        } else if (bat.soc <= 60) {
+            sym = LV_SYMBOL_BATTERY_2;
+        } else if (bat.soc <= 85) {
+            sym = LV_SYMBOL_BATTERY_3;
+        }
+        lv_label_set_text(s_bat_icon_lbl, sym);
+        lv_obj_set_style_text_color(s_bat_icon_lbl, c, 0);
+        lv_label_set_text_fmt(s_bat_pct_lbl, "%d%%", bat.soc);
+        lv_obj_set_style_text_color(s_bat_pct_lbl, c, 0);
+    } else {
+        lv_label_set_text(s_bat_icon_lbl, LV_SYMBOL_BATTERY_EMPTY);
+        lv_obj_set_style_text_color(s_bat_icon_lbl, lv_color_hex(UI_TEXT_DIM), 0);
+        lv_label_set_text(s_bat_pct_lbl, "--");
+        lv_obj_set_style_text_color(s_bat_pct_lbl, lv_color_hex(UI_TEXT_DIM), 0);
+    }
+}
+
+static void refresh_footer_visibility(void) {
+    if (!s_footer_hint) return;
+    const sysmon_mode_t sm = (sysmon_mode_t)app_settings_get()->sysmon_mode;
+    if (sm == SYSMON_MODE_OFF) {
+        lv_label_set_text(s_footer_hint, s_footer_text);
+        lv_obj_set_hidden(s_footer_hint, false);
+    } else {
+        lv_obj_set_hidden(s_footer_hint, true);
+    }
+}
+
+static void exit_current_view(void) {
+    if (s_mode == UI_MODE_HOME) {
+        ui_home_exit();
+    } else if (s_mode == UI_MODE_MENU) {
+        ui_menu_exit();
+    } else if (s_mode == UI_MODE_APP) {
+        const ui_app_desc_t *app = ui_menu_get_app(s_active_app);
+        if (app && app->exit) {
+            app->exit();
+        }
+    }
+    ui_shell_set_rec_indicator(false);
+}
+
+static void switch_view(ui_mode_t new_mode, int app_idx, int slide_dir) {
+    exit_current_view();
+
+    if (s_outgoing_view) {
+        lv_anim_delete(s_outgoing_view, anim_x_cb);
+        lv_obj_delete(s_outgoing_view);
+        s_outgoing_view = NULL;
+    }
+
+    if (s_active_view) {
+        lv_anim_delete(s_active_view, anim_x_cb);
+        if (slide_dir == 0) {
+            lv_obj_delete(s_active_view);
+            s_active_view = NULL;
+        } else {
+            s_outgoing_view = s_active_view;
+            s_active_view = NULL;
+        }
+    }
+
+    s_mode = new_mode;
+    s_active_app = (new_mode == UI_MODE_APP) ? app_idx : -1;
+    s_custom_title[0] = '\0';
+
+    if (new_mode == UI_MODE_HOME) {
+        snprintf(s_footer_text, sizeof(s_footer_text), "UP/DN Page · OK Apps");
+    } else if (new_mode == UI_MODE_MENU) {
+        snprintf(s_footer_text, sizeof(s_footer_text), "UP/DN Move · Hold Back");
+    } else {
+        snprintf(s_footer_text, sizeof(s_footer_text), "Hold OK Back");
+    }
+
+    lv_obj_t *new_view = lv_obj_create(s_viewport);
+    lv_obj_remove_style_all(new_view);
+    lv_obj_set_size(new_view, UI_SCREEN_W, UI_VIEWPORT_H);
+    lv_obj_set_pos(new_view, 0, 0);
+    lv_obj_set_scrollbar_mode(new_view, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scrollable(new_view, false);
+    s_active_view = new_view;
+
+    if (new_mode == UI_MODE_HOME) {
+        ui_home_enter(new_view);
+    } else if (new_mode == UI_MODE_MENU) {
+        ui_menu_enter(new_view);
+    } else {
+        const ui_app_desc_t *app = ui_menu_get_app(app_idx);
+        if (app && app->enter) {
+            app->enter(new_view);
+        }
+    }
+
+    refresh_status_bar();
+    refresh_footer_visibility();
+
+    if (slide_dir != 0) {
+        const int32_t enter_from = (slide_dir > 0) ? UI_SCREEN_W : -UI_SCREEN_W;
+        const int32_t exit_to = (slide_dir > 0) ? -UI_SCREEN_W : UI_SCREEN_W;
+
+        lv_obj_set_x(new_view, enter_from);
+        lv_anim_t a_in;
+        lv_anim_init(&a_in);
+        lv_anim_set_var(&a_in, new_view);
+        lv_anim_set_values(&a_in, enter_from, 0);
+        lv_anim_set_duration(&a_in, VIEW_SLIDE_MS);
+        lv_anim_set_path_cb(&a_in, lv_anim_path_ease_out);
+        lv_anim_set_exec_cb(&a_in, anim_x_cb);
+        lv_anim_start(&a_in);
+
+        if (s_outgoing_view) {
+            lv_anim_t a_out;
+            lv_anim_init(&a_out);
+            lv_anim_set_var(&a_out, s_outgoing_view);
+            lv_anim_set_values(&a_out, 0, exit_to);
+            lv_anim_set_duration(&a_out, VIEW_SLIDE_MS);
+            lv_anim_set_path_cb(&a_out, lv_anim_path_ease_out);
+            lv_anim_set_exec_cb(&a_out, anim_x_cb);
+            lv_anim_set_completed_cb(&a_out, outgoing_anim_done_cb);
+            lv_anim_start(&a_out);
+        }
+    }
+}
+
+void ui_shell_init(void) {
+    s_root_scr = lv_obj_create(NULL);
+    ui_style_screen(s_root_scr);
+
+    s_status_bar = lv_obj_create(s_root_scr);
+    lv_obj_remove_style_all(s_status_bar);
+    lv_obj_set_size(s_status_bar, UI_SCREEN_W, UI_STATUS_H);
+    lv_obj_set_pos(s_status_bar, 0, 0);
+    lv_obj_set_style_bg_color(s_status_bar, lv_color_hex(UI_STATUS_BG), 0);
+    lv_obj_set_style_bg_opa(s_status_bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_status_bar, 1, 0);
+    lv_obj_set_style_border_side(s_status_bar, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_color(s_status_bar, lv_color_hex(UI_BORDER), 0);
+    lv_obj_set_scrollable(s_status_bar, false);
+
+    s_status_dot = lv_obj_create(s_status_bar);
+    lv_obj_remove_style_all(s_status_dot);
+    lv_obj_set_size(s_status_dot, 6, 6);
+    lv_obj_set_style_radius(s_status_dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(s_status_dot, LV_OPA_COVER, 0);
+    lv_obj_align(s_status_dot, LV_ALIGN_LEFT_MID, 22, 1);
+
+    s_status_lbl = lv_label_create(s_status_bar);
+    lv_label_set_text(s_status_lbl, "RELIQUARY");
+    lv_obj_set_style_text_font(s_status_lbl, &font_harmony_14, 0);
+    lv_obj_align(s_status_lbl, LV_ALIGN_LEFT_MID, 33, 1);
+
+    s_rec_pill = lv_obj_create(s_status_bar);
+    lv_obj_remove_style_all(s_rec_pill);
+    lv_obj_set_size(s_rec_pill, 38, 16);
+    lv_obj_set_style_radius(s_rec_pill, 8, 0);
+    lv_obj_set_style_bg_color(s_rec_pill, lv_color_hex(0x45121B), 0);
+    lv_obj_set_style_bg_opa(s_rec_pill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_rec_pill, 1, 0);
+    lv_obj_set_style_border_color(s_rec_pill, lv_color_hex(UI_RED), 0);
+    lv_obj_align(s_rec_pill, LV_ALIGN_RIGHT_MID, -74, 1);
+    lv_obj_set_hidden(s_rec_pill, true);
+
+    lv_obj_t *rec_lbl = lv_label_create(s_rec_pill);
+    lv_label_set_text(rec_lbl, "REC");
+    lv_obj_set_style_text_font(rec_lbl, &lv_font_montserrat_10, 0);
+    lv_obj_set_style_text_color(rec_lbl, lv_color_hex(UI_RED), 0);
+    lv_obj_center(rec_lbl);
+
+    s_bat_pct_lbl = lv_label_create(s_status_bar);
+    lv_label_set_text(s_bat_pct_lbl, "--");
+    lv_obj_set_style_text_font(s_bat_pct_lbl, &font_harmony_14, 0);
+    lv_obj_align(s_bat_pct_lbl, LV_ALIGN_RIGHT_MID, -22, 1);
+
+    s_bat_icon_lbl = lv_label_create(s_status_bar);
+    lv_label_set_text(s_bat_icon_lbl, LV_SYMBOL_BATTERY_EMPTY);
+    lv_obj_set_style_text_font(s_bat_icon_lbl, &lv_font_montserrat_14, 0);
+    lv_obj_align(s_bat_icon_lbl, LV_ALIGN_RIGHT_MID, -52, 1);
+
+    s_viewport = lv_obj_create(s_root_scr);
+    lv_obj_remove_style_all(s_viewport);
+    lv_obj_set_size(s_viewport, UI_SCREEN_W, UI_VIEWPORT_H);
+    lv_obj_set_pos(s_viewport, 0, UI_VIEWPORT_Y);
+    lv_obj_set_scrollbar_mode(s_viewport, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scrollable(s_viewport, false);
+
+    s_footer_hint = lv_label_create(s_root_scr);
+    lv_label_set_text(s_footer_hint, s_footer_text);
+    lv_obj_set_style_text_font(s_footer_hint, &font_harmony_14, 0);
+    lv_obj_set_style_text_color(s_footer_hint, lv_color_hex(UI_TEXT_DIM), 0);
+    lv_obj_align(s_footer_hint, LV_ALIGN_TOP_MID, 0, UI_FOOTER_Y + 6);
+
+    lv_obj_t *old_scr = lv_screen_active();
+    lv_screen_load(s_root_scr);
+    if (old_scr && old_scr != s_root_scr) {
+        lv_obj_delete(old_scr);
+    }
+
+    switch_view(UI_MODE_HOME, -1, 0);
+    ui_shell_apply_theme();
+    ui_shell_apply_sysmon();
+}
+
+void ui_shell_open_menu(void) {
+    if (s_mode == UI_MODE_MENU) return;
+    switch_view(UI_MODE_MENU, -1, 1);
+}
+
+void ui_shell_open_app(int app_idx) {
+    const int count = ui_menu_app_count();
+    if (app_idx < 0 || app_idx >= count) return;
+    switch_view(UI_MODE_APP, app_idx, 1);
+}
+
+void ui_shell_go_back(void) {
+    if (s_mode == UI_MODE_APP) {
+        switch_view(UI_MODE_MENU, -1, -1);
+    } else if (s_mode == UI_MODE_MENU) {
+        switch_view(UI_MODE_HOME, -1, -1);
+    }
+}
+
+void ui_shell_set_status_title(const char *text) {
+    if (text) {
+        snprintf(s_custom_title, sizeof(s_custom_title), "%s", text);
+    } else {
+        s_custom_title[0] = '\0';
+    }
+    refresh_status_bar();
+}
+
+void ui_shell_set_footer_hint(const char *text) {
+    snprintf(s_footer_text, sizeof(s_footer_text), "%s", text ? text : "");
+    refresh_footer_visibility();
+}
+
+void ui_shell_set_rec_indicator(bool active) {
+    s_rec_active = active;
+    if (!s_rec_pill) return;
+    if (active) {
+        lv_obj_set_hidden(s_rec_pill, false);
+    } else {
+        lv_obj_set_hidden(s_rec_pill, true);
+    }
+}
+
+void ui_shell_apply_theme(void) {
+    const lv_color_t accent = ui_accent_color();
+    if (s_status_dot) {
+        lv_obj_set_style_bg_color(s_status_dot, accent, 0);
+    }
+    if (s_status_lbl) {
+        lv_obj_set_style_text_color(s_status_lbl, accent, 0);
+    }
+    if (s_mode == UI_MODE_HOME) {
+        ui_home_refresh_theme();
+    }
+    ui_shell_apply_sysmon();
+}
+
+static void style_sysmon_label(lv_obj_t *lbl, lv_color_t text_color) {
+    if (!lbl) return;
+    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_10, 0);
+    lv_obj_set_style_text_color(lbl, text_color, 0);
+    lv_obj_set_style_bg_color(lbl, lv_color_hex(0x0B101B), 0);
+    lv_obj_set_style_bg_opa(lbl, LV_OPA_80, 0);
+    lv_obj_set_style_radius(lbl, 6, 0);
+    lv_obj_set_style_border_width(lbl, 1, 0);
+    lv_obj_set_style_border_color(lbl, lv_color_hex(UI_BORDER), 0);
+    lv_obj_set_style_pad_ver(lbl, 2, 0);
+    lv_obj_set_style_pad_hor(lbl, 5, 0);
+}
+
+void ui_shell_apply_sysmon(void) {
+#if LV_USE_SYSMON
+    lv_display_t *disp = lv_display_get_default();
+    if (!disp) {
+        refresh_footer_visibility();
+        return;
+    }
+
+    const sysmon_mode_t mode = (sysmon_mode_t)app_settings_get()->sysmon_mode;
+#if LV_USE_PERF_MONITOR
+    if (mode == SYSMON_MODE_OFF) {
+        lv_sysmon_hide_performance(disp);
+    } else {
+        lv_sysmon_show_performance(disp);
+    }
+#endif
+#if LV_USE_MEM_MONITOR
+    if (mode == SYSMON_MODE_BOTH) {
+        lv_sysmon_show_memory(disp);
+    } else {
+        lv_sysmon_hide_memory(disp);
+    }
+#endif
+
+    lv_obj_t *sys_layer = lv_display_get_layer_sys(disp);
+    if (sys_layer) {
+        lv_obj_t *perf_lbl = lv_obj_get_child(sys_layer, 0);
+        lv_obj_t *mem_lbl = lv_obj_get_child(sys_layer, 1);
+
+        if (perf_lbl) {
+            style_sysmon_label(perf_lbl, ui_accent_color());
+            if (mode == SYSMON_MODE_BOTH) {
+                lv_obj_align(perf_lbl, LV_ALIGN_BOTTOM_MID, -46, -6);
+            } else if (mode == SYSMON_MODE_PERF) {
+                lv_obj_align(perf_lbl, LV_ALIGN_BOTTOM_MID, 0, -6);
+            }
+        }
+        if (mem_lbl) {
+            style_sysmon_label(mem_lbl, lv_color_hex(UI_TEXT_BODY));
+            if (mode == SYSMON_MODE_BOTH) {
+                lv_obj_align(mem_lbl, LV_ALIGN_BOTTOM_MID, 48, -6);
+            }
+        }
+    }
+#endif
+    refresh_footer_visibility();
+}
+
+void ui_shell_handle_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
+    s_idle_sec = 0;
+
+    if (s_is_dimmed) {
+        s_is_dimmed = false;
+        bsp_display_backlight(app_settings_get()->backlight_pct);
+        if (ev == BSP_BTN_PRESS) {
+            s_wake_swallow = true;
+        }
+        return;
+    }
+
+    if (s_wake_swallow) {
+        if (ev == BSP_BTN_RELEASE) {
+            s_wake_swallow = false;
+        }
+        return;
+    }
+
+    if (s_mode == UI_MODE_HOME) {
+        ui_home_on_key(btn, ev, mv);
+        return;
+    }
+
+    if (btn == BSP_BTN_OK && ev == BSP_BTN_LONG) {
+        ui_shell_go_back();
+        return;
+    }
+
+    if (s_mode == UI_MODE_MENU) {
+        ui_menu_on_key(btn, ev, mv);
+    } else if (s_mode == UI_MODE_APP) {
+        const ui_app_desc_t *app = ui_menu_get_app(s_active_app);
+        if (app && app->on_key) {
+            app->on_key(btn, ev, mv);
+        }
+    }
+}
+
+void ui_shell_tick_1s(void) {
+    const uint32_t dim_sec = app_settings_auto_dim_sec();
+    if (dim_sec > 0 && !s_is_dimmed && !s_rec_active) {
+        s_idle_sec++;
+        if (s_idle_sec >= dim_sec) {
+            s_is_dimmed = true;
+            bsp_display_backlight(8);
+        }
+    } else if (s_rec_active) {
+        s_idle_sec = 0;
+    }
+
+    refresh_status_bar();
+
+    if (s_mode == UI_MODE_HOME) {
+        ui_home_on_tick();
+    } else if (s_mode == UI_MODE_MENU) {
+        ui_menu_on_tick();
+    } else if (s_mode == UI_MODE_APP) {
+        const ui_app_desc_t *app = ui_menu_get_app(s_active_app);
+        if (app && app->on_tick) {
+            app->on_tick();
+        }
+    }
+}
