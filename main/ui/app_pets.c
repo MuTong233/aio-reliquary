@@ -1,252 +1,424 @@
 #include "ui_app.h"
 #include "ui_theme.h"
+#include "app_settings.h"
+#include "esp_log.h"
+#include "esp_timer.h"
 #include "i18n.h"
+#include "pet_core.h"
+#include "pet_rosmon_sprites.h"
+#include "pet_sprite_dec.h"
+#include "pet_storage.h"
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
 
-#define PET_STATE_COUNT 5
+static const char *TAG = "app_pets";
 
-typedef enum {
-    PET_RELAX = 0,
-    PET_INTERACT,
-    PET_MOVE,
-    PET_SIT,
-    PET_SLEEP,
-} pet_state_t;
+#define PET_CANVAS_BYTES  (PET_SPRITE_W * PET_SPRITE_H * sizeof(uint16_t))
+#define PET_TICK_MS       80U
+#define PET_BAR_W         45
 
-static const str_id_t STATE_NAMES[PET_STATE_COUNT] = {
-    STR_PETS_RELAX,
-    STR_PETS_INTERACT,
-    STR_PETS_MOVE,
-    STR_PETS_SIT,
-    STR_PETS_SLEEP,
-};
+static int s_sel_act = 0;
+static uint16_t *s_canvas_buf = NULL;
+static uint32_t s_anim_elapsed_ms = 0U;
+static uint8_t s_frame_idx = 0U;
+static pet_anim_t s_last_anim = PET_ANIM_COUNT;
+static uint8_t s_last_drawn_frame = 255U;
+static bool s_last_mirror = false;
+static uint16_t s_last_bg565 = 0U;
+static pet_voice_id_t s_last_voice = PET_VOICE_NONE;
+static int16_t s_last_pos_x = 999;
 
-static int s_state = PET_RELAX;
-static lv_obj_t *s_mascot = NULL;
-static lv_obj_t *s_eye_l = NULL;
-static lv_obj_t *s_eye_r = NULL;
+static lv_obj_t *s_trust_lbl = NULL;
+static lv_obj_t *s_bar_fills[4];
+static lv_obj_t *s_canvas = NULL;
+static lv_obj_t *s_bubble = NULL;
+static lv_obj_t *s_bubble_lbl = NULL;
+static lv_obj_t *s_state_tag = NULL;
 static lv_obj_t *s_zzz_lbl = NULL;
-static lv_obj_t *s_state_lbl = NULL;
+static lv_obj_t *s_stat_focus_lbl = NULL;
+static lv_obj_t *s_stat_all_lbl = NULL;
+static lv_obj_t *s_pills[PET_ACT_COUNT];
+static lv_obj_t *s_pill_lbls[PET_ACT_COUNT];
+static lv_timer_t *s_timer = NULL;
 
-static void anim_y_cb(void *obj, int32_t y) {
-    lv_obj_set_y((lv_obj_t *)obj, y);
+static int64_t now_epoch_sec(void) {
+    const time_t now = time(NULL);
+    return (now > 0) ? (int64_t)now : 0LL;
 }
 
-static void refresh_pet_state(void) {
+static const char *voice_str(pet_voice_id_t id) {
+    switch (id) {
+    case PET_VOICE_GREET:     return i18n_str(STR_PET_V_GREET);
+    case PET_VOICE_TAP_SHY:   return i18n_str(STR_PET_V_TAP_SHY);
+    case PET_VOICE_TAP_TRUST: return i18n_str(STR_PET_V_TAP_TRUST);
+    case PET_VOICE_MEOW:      return i18n_str(STR_PET_V_MEOW);
+    case PET_VOICE_IDLE_HUG:  return i18n_str(STR_PET_V_IDLE_HUG);
+    case PET_VOICE_NOTES:     return i18n_str(STR_PET_V_NOTES);
+    case PET_VOICE_WEIRDO:    return i18n_str(STR_PET_V_WEIRDO);
+    case PET_VOICE_FEED:      return i18n_str(STR_PET_V_FEED);
+    case PET_VOICE_DRINK:     return i18n_str(STR_PET_V_DRINK);
+    case PET_VOICE_HUNGRY:    return i18n_str(STR_PET_V_HUNGRY);
+    case PET_VOICE_THIRSTY:   return i18n_str(STR_PET_V_THIRSTY);
+    case PET_VOICE_TIRED:     return i18n_str(STR_PET_V_TIRED);
+    case PET_VOICE_SLEEPING:  return i18n_str(STR_PET_V_SLEEPING);
+    default:                  return "";
+    }
+}
+
+static const char *anim_name_str(pet_anim_t a) {
+    static const str_id_t ids[PET_ANIM_COUNT] = {
+        STR_PETS_RELAX,
+        STR_PETS_INTERACT,
+        STR_PETS_MOVE,
+        STR_PETS_SIT,
+        STR_PETS_SLEEP,
+    };
+    return i18n_str(ids[a < PET_ANIM_COUNT ? a : 0]);
+}
+
+static lv_color_t need_bar_color(uint8_t val, lv_color_t normal_col) {
+    if (val < 20U) return ui_red_color();
+    if (val < 40U) return ui_amber_color();
+    return normal_col;
+}
+
+static uint16_t card_bg_rgb565(void) {
+    const uint32_t hex = ui_is_dark() ? 0x131A28U : 0xFFFFFFU;
+    return pet_rgb888_to_565((uint8_t)((hex >> 16) & 0xFFU),
+                             (uint8_t)((hex >> 8) & 0xFFU),
+                             (uint8_t)(hex & 0xFFU));
+}
+
+static void viewport_delete_cb(lv_event_t *e) {
+    void *buf = lv_event_get_user_data(e);
+    if (buf) free(buf);
+}
+
+static void refresh_vitals_and_pills(void) {
+    const pet_state_t *st = pet_storage_state();
     const lv_color_t accent = ui_accent_color();
-    if (s_state_lbl) {
-        lv_label_set_text_fmt(s_state_lbl, "%d/%d · %s",
-                              s_state + 1, PET_STATE_COUNT, i18n_str(STATE_NAMES[s_state]));
-        lv_obj_set_style_text_color(s_state_lbl, accent, 0);
+
+    if (s_trust_lbl) {
+        const unsigned trust_pct = (unsigned)((st->trust * 100U) / 200U);
+        lv_label_set_text_fmt(s_trust_lbl, "★ %u%%", trust_pct);
+        lv_obj_set_style_text_color(s_trust_lbl, accent, 0);
     }
 
-    if (s_eye_l && s_eye_r) {
-        const int32_t eye_h = (s_state == PET_SLEEP) ? 2 : (s_state == PET_INTERACT ? 7 : 5);
-        lv_obj_set_height(s_eye_l, eye_h);
-        lv_obj_set_height(s_eye_r, eye_h);
-        lv_obj_set_style_bg_color(s_eye_l, (s_state == PET_INTERACT) ? accent : ui_text_color(), 0);
-        lv_obj_set_style_bg_color(s_eye_r, (s_state == PET_INTERACT) ? accent : ui_text_color(), 0);
+    const uint8_t vals[4] = { st->hunger, st->thirst, st->mood, st->energy };
+    const lv_color_t cols[4] = {
+        ui_green_color(),
+        ui_blue_color(),
+        lv_color_hex(0xF472B6),
+        accent,
+    };
+    for (int i = 0; i < 4; i++) {
+        if (!s_bar_fills[i]) continue;
+        int32_t w = ((int32_t)vals[i] * PET_BAR_W) / 100;
+        if (w < 2 && vals[i] > 0U) w = 2;
+        lv_obj_set_width(s_bar_fills[i], w);
+        lv_obj_set_style_bg_color(s_bar_fills[i], need_bar_color(vals[i], cols[i]), 0);
+    }
+
+    if (s_stat_focus_lbl) {
+        str_id_t lbl_id = STR_PET_LBL_M;
+        uint8_t focus_val = st->mood;
+        if (s_sel_act == PET_ACT_FEED) {
+            lbl_id = STR_PET_LBL_H;
+            focus_val = st->hunger;
+        } else if (s_sel_act == PET_ACT_DRINK) {
+            lbl_id = STR_PET_LBL_W;
+            focus_val = st->thirst;
+        } else if (s_sel_act == PET_ACT_SLEEP) {
+            lbl_id = STR_PET_LBL_E;
+            focus_val = st->energy;
+        }
+        lv_label_set_text_fmt(s_stat_focus_lbl, "%s %u%%",
+                              i18n_str(lbl_id), (unsigned)focus_val);
+        lv_obj_set_style_text_color(s_stat_focus_lbl, accent, 0);
+    }
+
+    if (s_stat_all_lbl) {
+        lv_label_set_text_fmt(s_stat_all_lbl, "%u/%u/%u/%u",
+                              (unsigned)st->hunger, (unsigned)st->thirst,
+                              (unsigned)st->mood, (unsigned)st->energy);
+    }
+
+    const char *act_names[PET_ACT_COUNT] = {
+        i18n_str(STR_PET_ACT_PAT),
+        i18n_str(STR_PET_ACT_FEED),
+        i18n_str(STR_PET_ACT_DRINK),
+        i18n_str(STR_PET_ACT_PLAY),
+        i18n_str(st->sleeping ? STR_PET_ACT_WAKE : STR_PET_ACT_SLEEP),
+    };
+    for (int i = 0; i < PET_ACT_COUNT; i++) {
+        if (!s_pills[i]) continue;
+        const bool sel = (i == s_sel_act);
+        lv_obj_set_style_bg_color(s_pills[i], sel ? ui_card_sel_color() : ui_card_color(), 0);
+        lv_obj_set_style_border_color(s_pills[i], sel ? accent : ui_border_color(), 0);
+        if (s_pill_lbls[i]) {
+            lv_label_set_text(s_pill_lbls[i], act_names[i]);
+            lv_obj_set_style_text_color(
+                s_pill_lbls[i],
+                sel ? accent : ui_text_body_color(), 0);
+        }
+    }
+}
+
+static void refresh_stage(bool force_redraw) {
+    pet_state_t *st = pet_storage_state();
+    const pet_anim_t anim = st->cur_anim < PET_ANIM_COUNT ? st->cur_anim : PET_ANIM_RELAX;
+
+    if (anim != s_last_anim) {
+        s_last_anim = anim;
+        s_frame_idx = 0U;
+        s_anim_elapsed_ms = 0U;
+        if (s_state_tag) {
+            lv_label_set_text(s_state_tag, anim_name_str(anim));
+        }
     }
 
     if (s_zzz_lbl) {
-        lv_obj_set_hidden(s_zzz_lbl, s_state != PET_SLEEP);
+        lv_obj_set_hidden(s_zzz_lbl, !st->sleeping);
     }
 
-    if (!s_mascot) return;
-    lv_anim_delete(s_mascot, anim_y_cb);
-
-    int32_t y_base = 0;
-    int32_t y_amp = 5;
-    uint32_t dur = 750;
-    if (s_state == PET_INTERACT) {
-        y_base = -8;
-        y_amp = 10;
-        dur = 320;
-    } else if (s_state == PET_MOVE) {
-        y_base = -2;
-        y_amp = 6;
-        dur = 420;
-    } else if (s_state == PET_SIT) {
-        y_base = 8;
-        y_amp = 2;
-        dur = 1100;
-    } else if (s_state == PET_SLEEP) {
-        y_base = 10;
-        y_amp = 2;
-        dur = 1400;
+    if (st->voice_id != s_last_voice) {
+        s_last_voice = st->voice_id;
+        if (s_bubble && s_bubble_lbl) {
+            if (st->voice_id == PET_VOICE_NONE) {
+                lv_obj_set_hidden(s_bubble, true);
+            } else {
+                lv_label_set_text(s_bubble_lbl, voice_str(st->voice_id));
+                lv_obj_set_hidden(s_bubble, false);
+            }
+        }
     }
 
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, s_mascot);
-    lv_anim_set_values(&a, y_base, y_base - y_amp);
-    lv_anim_set_duration(&a, dur);
-    lv_anim_set_playback_duration(&a, dur);
-    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
-    lv_anim_set_exec_cb(&a, anim_y_cb);
-    lv_anim_start(&a);
+    if (s_canvas && st->pos_x != s_last_pos_x) {
+        s_last_pos_x = st->pos_x;
+        lv_obj_align(s_canvas, LV_ALIGN_BOTTOM_MID, st->pos_x, -2);
+    }
+
+    const uint16_t bg565 = card_bg_rgb565();
+    if (s_canvas && s_canvas_buf &&
+        (force_redraw ||
+         s_frame_idx != s_last_drawn_frame ||
+         st->mirror_x != s_last_mirror ||
+         bg565 != s_last_bg565)) {
+        const uint8_t shadow_y = (anim == PET_ANIM_SIT || anim == PET_ANIM_SLEEP) ? 84U : 77U;
+        if (pet_sprite_decode_rgb565(&g_pet_rosmon_sheet, (uint8_t)anim, s_frame_idx,
+                                     bg565, st->mirror_x, shadow_y, s_canvas_buf)) {
+            lv_obj_invalidate(s_canvas);
+            s_last_drawn_frame = s_frame_idx;
+            s_last_mirror = st->mirror_x;
+            s_last_bg565 = bg565;
+        }
+    }
+}
+
+static void pets_timer_cb(lv_timer_t *timer) {
+    (void)timer;
+    pet_state_t *st = pet_storage_state();
+    const pet_anim_t prev_anim = st->cur_anim;
+    pet_core_tick_ms(st, PET_TICK_MS, now_epoch_sec());
+
+    if (st->cur_anim != prev_anim) {
+        s_frame_idx = 0U;
+        s_anim_elapsed_ms = 0U;
+    } else {
+        const pet_sprite_anim_t *ad = &g_pet_rosmon_sheet.anims[st->cur_anim];
+        s_anim_elapsed_ms += PET_TICK_MS;
+        if (ad->frame_ms > 0U && s_anim_elapsed_ms >= ad->frame_ms) {
+            s_anim_elapsed_ms %= ad->frame_ms;
+            s_frame_idx = (uint8_t)((s_frame_idx + 1U) % ad->frame_count);
+        }
+    }
+
+    refresh_stage(false);
 }
 
 static void pets_enter(lv_obj_t *viewport) {
     const lv_color_t accent = ui_accent_color();
+    s_sel_act = 0;
+    s_anim_elapsed_ms = 0U;
+    s_frame_idx = 0U;
+    s_last_anim = PET_ANIM_COUNT;
+    s_last_drawn_frame = 255U;
+    s_last_voice = (pet_voice_id_t)255;
+    s_last_pos_x = 999;
 
-    lv_obj_t *hdr = ui_create_card(viewport, 206, 36, 12, 8);
-    lv_obj_align(hdr, LV_ALIGN_TOP_MID, 0, 8);
+    s_canvas_buf = malloc(PET_CANVAS_BYTES);
+    if (!s_canvas_buf) {
+        ESP_LOGE(TAG, "Failed to allocate %u B canvas buffer", (unsigned)PET_CANVAS_BYTES);
+        return;
+    }
+    lv_obj_add_event_cb(viewport, viewport_delete_cb, LV_EVENT_DELETE, s_canvas_buf);
 
-    lv_obj_t *title = lv_label_create(hdr);
-    lv_label_set_text(title, "PRTS Deskpet");
-    lv_obj_set_style_text_font(title, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(title, ui_text_color(), 0);
-    lv_obj_align(title, LV_ALIGN_LEFT_MID, 2, 0);
+    /* Top Vitals Card (206x38) */
+    lv_obj_t *hdr = ui_create_card(viewport, 206, 38, 10, 6);
+    lv_obj_align(hdr, LV_ALIGN_TOP_MID, 0, 4);
 
-    lv_obj_t *badge = lv_obj_create(hdr);
-    lv_obj_remove_style_all(badge);
-    lv_obj_set_size(badge, LV_SIZE_CONTENT, 20);
-    lv_obj_set_style_radius(badge, 7, 0);
-    lv_obj_set_style_bg_color(badge, ui_accent_tint_color(), 0);
-    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(badge, 1, 0);
-    lv_obj_set_style_border_color(badge, accent, 0);
-    lv_obj_set_style_pad_hor(badge, 7, 0);
-    lv_obj_align(badge, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_t *name_lbl = lv_label_create(hdr);
+    lv_label_set_text(name_lbl, i18n_str(STR_PET_ROSMON));
+    lv_obj_set_style_text_font(name_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(name_lbl, ui_text_color(), 0);
+    lv_obj_align(name_lbl, LV_ALIGN_TOP_LEFT, 2, -2);
 
-    lv_obj_t *badge_lbl = lv_label_create(badge);
-    lv_label_set_text(badge_lbl, i18n_str(STR_PETS_STAGE4));
-    lv_obj_set_style_text_font(badge_lbl, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(badge_lbl, accent, 0);
-    lv_obj_center(badge_lbl);
+    s_trust_lbl = lv_label_create(hdr);
+    lv_obj_set_style_text_font(s_trust_lbl, &font_sarasa_14, 0);
+    lv_obj_align(s_trust_lbl, LV_ALIGN_TOP_RIGHT, -2, -2);
 
-    lv_obj_t *stage = ui_create_card(viewport, 206, 128, 14, 10);
-    lv_obj_align(stage, LV_ALIGN_TOP_MID, 0, 52);
+    for (int i = 0; i < 4; i++) {
+        lv_obj_t *trk = lv_obj_create(hdr);
+        lv_obj_remove_style_all(trk);
+        lv_obj_set_size(trk, PET_BAR_W, 5);
+        lv_obj_set_style_radius(trk, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(trk, ui_track_color(), 0);
+        lv_obj_set_style_bg_opa(trk, LV_OPA_COVER, 0);
+        lv_obj_align(trk, LV_ALIGN_BOTTOM_LEFT, 1 + i * 49, -1);
+        lv_obj_set_scrollable(trk, false);
 
-    /* Shadow floor ellipse */
-    lv_obj_t *shadow = lv_obj_create(stage);
-    lv_obj_remove_style_all(shadow);
-    lv_obj_set_size(shadow, 64, 10);
-    lv_obj_set_style_radius(shadow, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(shadow, ui_track_color(), 0);
-    lv_obj_set_style_bg_opa(shadow, LV_OPA_COVER, 0);
-    lv_obj_align(shadow, LV_ALIGN_BOTTOM_MID, 0, -6);
+        lv_obj_t *fill = lv_obj_create(trk);
+        lv_obj_remove_style_all(fill);
+        lv_obj_set_size(fill, PET_BAR_W, 5);
+        lv_obj_set_style_radius(fill, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+        lv_obj_set_pos(fill, 0, 0);
+        s_bar_fills[i] = fill;
+    }
 
-    /* Procedural chibi mascot container */
-    s_mascot = lv_obj_create(stage);
-    lv_obj_remove_style_all(s_mascot);
-    lv_obj_set_size(s_mascot, 76, 82);
-    lv_obj_align(s_mascot, LV_ALIGN_CENTER, 0, -4);
-    lv_obj_set_scrollable(s_mascot, false);
+    /* Center Chibi Stage Card (206x138) */
+    lv_obj_t *stage = ui_create_card(viewport, 206, 138, 14, 4);
+    lv_obj_align(stage, LV_ALIGN_TOP_MID, 0, 46);
 
-    /* Left & right ears (Amiya/Cautus silhouette homage) */
-    lv_obj_t *ear_l = lv_obj_create(s_mascot);
-    lv_obj_remove_style_all(ear_l);
-    lv_obj_set_size(ear_l, 12, 26);
-    lv_obj_set_style_radius(ear_l, 6, 0);
-    lv_obj_set_style_bg_color(ear_l, ui_card_sel_color(), 0);
-    lv_obj_set_style_bg_opa(ear_l, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(ear_l, 2, 0);
-    lv_obj_set_style_border_color(ear_l, accent, 0);
-    lv_obj_set_pos(ear_l, 16, 2);
+    s_canvas = lv_canvas_create(stage);
+    lv_canvas_set_buffer(s_canvas, s_canvas_buf, PET_SPRITE_W, PET_SPRITE_H, LV_COLOR_FORMAT_RGB565);
+    lv_obj_align(s_canvas, LV_ALIGN_BOTTOM_MID, 0, -2);
 
-    lv_obj_t *ear_r = lv_obj_create(s_mascot);
-    lv_obj_remove_style_all(ear_r);
-    lv_obj_set_size(ear_r, 12, 26);
-    lv_obj_set_style_radius(ear_r, 6, 0);
-    lv_obj_set_style_bg_color(ear_r, ui_card_sel_color(), 0);
-    lv_obj_set_style_bg_opa(ear_r, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(ear_r, 2, 0);
-    lv_obj_set_style_border_color(ear_r, accent, 0);
-    lv_obj_set_pos(ear_r, 48, 2);
-
-    /* Body */
-    lv_obj_t *body = lv_obj_create(s_mascot);
-    lv_obj_remove_style_all(body);
-    lv_obj_set_size(body, 36, 26);
-    lv_obj_set_style_radius(body, 10, 0);
-    lv_obj_set_style_bg_color(body, ui_accent_tint_color(), 0);
-    lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(body, 2, 0);
-    lv_obj_set_style_border_color(body, accent, 0);
-    lv_obj_set_pos(body, 20, 52);
-
-    /* Head */
-    lv_obj_t *head = lv_obj_create(s_mascot);
-    lv_obj_remove_style_all(head);
-    lv_obj_set_size(head, 48, 38);
-    lv_obj_set_style_radius(head, 16, 0);
-    lv_obj_set_style_bg_color(head, ui_card_sel_color(), 0);
-    lv_obj_set_style_bg_opa(head, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(head, 2, 0);
-    lv_obj_set_style_border_color(head, accent, 0);
-    lv_obj_set_pos(head, 14, 20);
-
-    s_eye_l = lv_obj_create(head);
-    lv_obj_remove_style_all(s_eye_l);
-    lv_obj_set_size(s_eye_l, 5, 5);
-    lv_obj_set_style_radius(s_eye_l, 2, 0);
-    lv_obj_set_style_bg_opa(s_eye_l, LV_OPA_COVER, 0);
-    lv_obj_set_pos(s_eye_l, 12, 16);
-
-    s_eye_r = lv_obj_create(head);
-    lv_obj_remove_style_all(s_eye_r);
-    lv_obj_set_size(s_eye_r, 5, 5);
-    lv_obj_set_style_radius(s_eye_r, 2, 0);
-    lv_obj_set_style_bg_opa(s_eye_r, LV_OPA_COVER, 0);
-    lv_obj_set_pos(s_eye_r, 27, 16);
+    s_state_tag = lv_label_create(stage);
+    lv_obj_set_style_text_font(s_state_tag, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_state_tag, ui_text_dim_color(), 0);
+    lv_obj_align(s_state_tag, LV_ALIGN_TOP_RIGHT, -4, 0);
 
     s_zzz_lbl = lv_label_create(stage);
     lv_label_set_text(s_zzz_lbl, "Zzz");
     lv_obj_set_style_text_font(s_zzz_lbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(s_zzz_lbl, accent, 0);
-    lv_obj_align(s_zzz_lbl, LV_ALIGN_TOP_RIGHT, -12, 8);
+    lv_obj_align(s_zzz_lbl, LV_ALIGN_TOP_LEFT, 4, 0);
     lv_obj_set_hidden(s_zzz_lbl, true);
 
-    lv_obj_t *info = ui_create_card(viewport, 206, 48, 12, 8);
-    lv_obj_align(info, LV_ALIGN_TOP_MID, 0, 188);
+    s_bubble = lv_obj_create(stage);
+    lv_obj_remove_style_all(s_bubble);
+    lv_obj_set_size(s_bubble, 192, LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(s_bubble, 9, 0);
+    lv_obj_set_style_bg_color(s_bubble, ui_card_sel_color(), 0);
+    lv_obj_set_style_bg_opa(s_bubble, LV_OPA_90, 0);
+    lv_obj_set_style_border_width(s_bubble, 1, 0);
+    lv_obj_set_style_border_color(s_bubble, accent, 0);
+    lv_obj_set_style_pad_hor(s_bubble, 7, 0);
+    lv_obj_set_style_pad_ver(s_bubble, 3, 0);
+    lv_obj_align(s_bubble, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_scrollable(s_bubble, false);
+    lv_obj_set_hidden(s_bubble, true);
 
-    s_state_lbl = lv_label_create(info);
-    lv_obj_set_style_text_font(s_state_lbl, &font_sarasa_14, 0);
-    lv_obj_align(s_state_lbl, LV_ALIGN_TOP_MID, 0, -2);
+    s_bubble_lbl = lv_label_create(s_bubble);
+    lv_obj_set_width(s_bubble_lbl, 176);
+    lv_label_set_long_mode(s_bubble_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(s_bubble_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_bubble_lbl, ui_text_color(), 0);
+    lv_obj_center(s_bubble_lbl);
 
-    lv_obj_t *soon = lv_label_create(info);
-    lv_label_set_text(soon, i18n_str(STR_PETS_SOON));
-    lv_obj_set_style_text_font(soon, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(soon, ui_text_sub_color(), 0);
-    lv_obj_align(soon, LV_ALIGN_BOTTOM_MID, 0, 2);
+    /* Bottom Stats Readout & 5 Action Pills */
+    s_stat_focus_lbl = lv_label_create(viewport);
+    lv_obj_set_style_text_font(s_stat_focus_lbl, &font_sarasa_14, 0);
+    lv_obj_set_pos(s_stat_focus_lbl, 19, 187);
 
-    refresh_pet_state();
+    s_stat_all_lbl = lv_label_create(viewport);
+    lv_obj_set_style_text_font(s_stat_all_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_stat_all_lbl, ui_text_dim_color(), 0);
+    lv_obj_align(s_stat_all_lbl, LV_ALIGN_TOP_RIGHT, -19, 187);
+
+    for (int i = 0; i < PET_ACT_COUNT; i++) {
+        lv_obj_t *pill = ui_create_card(viewport, 38, 36, 9, 0);
+        lv_obj_set_pos(pill, 17 + i * 42, 206);
+        lv_obj_t *lbl = lv_label_create(pill);
+        lv_obj_set_style_text_font(lbl, &font_sarasa_14, 0);
+        lv_obj_center(lbl);
+        s_pills[i] = pill;
+        s_pill_lbls[i] = lbl;
+    }
+
+    refresh_vitals_and_pills();
+    refresh_stage(true);
+    s_timer = lv_timer_create(pets_timer_cb, PET_TICK_MS, NULL);
     ui_shell_set_footer_hint(i18n_str(STR_HINT_PETS));
 }
 
 static void pets_exit(void) {
-    if (s_mascot) {
-        lv_anim_delete(s_mascot, anim_y_cb);
-        s_mascot = NULL;
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+        s_timer = NULL;
     }
-    s_eye_l = NULL;
-    s_eye_r = NULL;
+    pet_storage_save();
+    s_canvas_buf = NULL; /* Freed by LV_EVENT_DELETE on viewport */
+    s_trust_lbl = NULL;
+    for (int i = 0; i < 4; i++) s_bar_fills[i] = NULL;
+    s_canvas = NULL;
+    s_bubble = NULL;
+    s_bubble_lbl = NULL;
+    s_state_tag = NULL;
     s_zzz_lbl = NULL;
-    s_state_lbl = NULL;
+    s_stat_focus_lbl = NULL;
+    s_stat_all_lbl = NULL;
+    for (int i = 0; i < PET_ACT_COUNT; i++) {
+        s_pills[i] = NULL;
+        s_pill_lbls[i] = NULL;
+    }
 }
 
 static void pets_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
     (void)mv;
+    pet_state_t *st = pet_storage_state();
+
+    if (ev == BSP_BTN_DOUBLE && btn == BSP_BTN_OK) {
+        (void)pet_core_talk(st);
+        pet_storage_save();
+        s_frame_idx = 0U;
+        s_anim_elapsed_ms = 0U;
+        refresh_vitals_and_pills();
+        refresh_stage(true);
+        return;
+    }
+
     if (ev != BSP_BTN_CLICK) return;
 
     if (btn == BSP_BTN_UP) {
-        s_state = (s_state - 1 + PET_STATE_COUNT) % PET_STATE_COUNT;
-        refresh_pet_state();
+        s_sel_act = (s_sel_act - 1 + PET_ACT_COUNT) % PET_ACT_COUNT;
+        refresh_vitals_and_pills();
     } else if (btn == BSP_BTN_DOWN) {
-        s_state = (s_state + 1) % PET_STATE_COUNT;
-        refresh_pet_state();
+        s_sel_act = (s_sel_act + 1) % PET_ACT_COUNT;
+        refresh_vitals_and_pills();
     } else if (btn == BSP_BTN_OK) {
-        s_state = (s_state == PET_INTERACT) ? PET_RELAX : PET_INTERACT;
-        refresh_pet_state();
+        (void)pet_core_perform_action(st, (pet_action_t)s_sel_act, now_epoch_sec());
+        pet_storage_save();
+        s_frame_idx = 0U;
+        s_anim_elapsed_ms = 0U;
+        refresh_vitals_and_pills();
+        refresh_stage(true);
     }
 }
 
+static void pets_on_tick(void) {
+    refresh_vitals_and_pills();
+}
+
 static void pets_preview(char *buf, size_t len) {
-    snprintf(buf, len, "%s", i18n_str(STATE_NAMES[s_state]));
+    const pet_state_t *st = pet_storage_state();
+    snprintf(buf, len, "%s · ★%u%%",
+             i18n_str(STR_PET_ROSMON), (unsigned)((st->trust * 100U) / 200U));
 }
 
 const ui_app_desc_t g_app_pets = {
@@ -258,6 +430,6 @@ const ui_app_desc_t g_app_pets = {
     .enter = pets_enter,
     .exit = pets_exit,
     .on_key = pets_on_key,
-    .on_tick = NULL,
+    .on_tick = pets_on_tick,
     .preview = pets_preview,
 };

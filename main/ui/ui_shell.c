@@ -5,6 +5,7 @@
 #include "bsp_display.h"
 #include "esp_log.h"
 #include "i18n.h"
+#include "pet_storage.h"
 #include "rtc_clock.h"
 #include "time_fmt.h"
 #include <stdio.h>
@@ -574,6 +575,7 @@ void ui_shell_tick_1s(void) {
     }
 
     rtc_clock_tick_1s();
+    pet_storage_tick_1s();
     refresh_status_bar();
 
     if (s_mode == UI_MODE_HOME) {
