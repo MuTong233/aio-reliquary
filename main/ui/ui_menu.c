@@ -14,6 +14,7 @@ static const ui_app_desc_t *const APPS[] = {
     &g_app_pong,
     &g_app_totp,
     &g_app_pets,
+    &g_app_showcase,
     &g_app_system,
     &g_app_settings,
 };

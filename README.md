@@ -13,7 +13,7 @@ Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Pa
   - **Page 2 — Desk Calendar**: Large day number, weekday/month, 7-day week strip highlighting today, and month progress bar.
   - **Page 3 — System Vitals**: Dual LVGL arc gauges for CPU % and free heap KB, plus FPS, tasks, DMA max block, and uptime.
   - **Page 4 — Power & Audio Glance**: CW2017 battery SOC arc gauge with mV readout alongside CW2017 and ES8311 status tiles.
-- **Scrollable Animated Application Menu & 12 Apps** (`main/ui/ui_menu.c`):
+- **Scrollable Animated Application Menu & 13 Apps** (`main/ui/ui_menu.c`):
   - **Calendar** (`app_calendar.c`): Interactive monthly `lv_calendar` grid with month stepping and quick jump to today.
   - **Recorder** (`app_recorder.c`): 12-bar live VU visualizer, 2.5 s 16 kHz ES8311 microphone recording with session playback, C5→E5→G5 test chime, and inline volume control.
   - **MIDI Player** (`app_midi.c`): 12-voice polyphonic piano synthesizer (`22,050 Hz` ES8311 playback) with Casio CTK-230 `Piano1` wavetable, 5 embedded MIDI tracks, 12-bar spectrum visualizer, and inline volume control.
@@ -24,8 +24,9 @@ Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Pa
   - **Pong** (`app_pong.c`): Low-latency arcade Pong vs CPU (`UP`/`DOWN` hold paddle control, first to 7).
   - **TOTP 2FA** (`app_totp.c`): RFC 6238 SHA-1 6-digit authenticator demo with 30 s countdown bar.
   - **Pets** (`app_pets.c`): Stage 4 **Rosmontis (`391_rosmon`)** virtual deskpet featuring 62 pre-rendered Spine 3.8 chibi sprite frames (`Relax`, `Interact`, `Move`, `Sit`, `Sleep`), hunger/thirst/mood/energy/trust gameplay, NVS persistence, and localized PRTS Wiki voice lines.
+  - **Showcase** (`app_showcase.c`): Full-screen `240×320` Dual-LOD live dynamic illustration of Rosmontis (`2025#sale#4` — *Weightless Dream*) with streaming zoom (`Full` / `Mid` / `Focus` / `Close`), PRTS dossier overlay, and July 6 birthday notice.
   - **System** (`app_system.c`): 4 scrollable telemetry & diagnostic cards (Perf & Memory, CW2017 Battery, Live GPIO0 Button ADC Monitor, and Render Benchmark).
-  - **Settings** (`app_settings.c`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, Network (Wi-Fi/BT placeholder), About (Firmware `v0.4.0`, Chip/SN/MAC, Storage/DRAM), and Reset Defaults.
+  - **Settings** (`app_settings.c`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, Network (Wi-Fi/BT placeholder), About (Firmware `v0.4.5`, Chip/SN/MAC, Storage/DRAM), and Reset Defaults.
 
 ## Controls
 
@@ -99,7 +100,7 @@ aio-reliquary/
 │   ├── battery_service.[ch]  # Background CW2017 polling task
 │   ├── sys_stats.[ch]        # FreeRTOS CPU/heap/DMA/uptime sampler
 │   ├── fonts/                # Sarasa UI SC rasterized C fonts (14/18/28/48/64)
-│   └── ui/                   # Shell, Home pages, App Menu, and 12 applications
+│   └── ui/                   # Shell, Home pages, App Menu, and 13 applications
 └── tools/
     ├── build.sh              # Build, merge, verify, and optional NVS backup import
     ├── import_backup_nvs.py  # Extracts NVS/PHY from vendor *-full-flash.bin dumps

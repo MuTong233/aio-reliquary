@@ -104,6 +104,7 @@ static void test_pet_core_sim(void) {
     for (int i = 0; i < 80; i++) {
         pet_core_tick_ms(&st, 80U, t0 + 2001);
         assert(st.pos_x >= -34 && st.pos_x <= 34);
+        assert(st.mirror_x == (st.move_dir < 0));
         if (st.move_dir == -1) saw_pos_flip = true;
     }
     assert(saw_pos_flip);

@@ -158,8 +158,8 @@ void pet_core_tick_ms(pet_state_t *st, uint32_t dt_ms, int64_t now_epoch) {
             st->pos_x = -PET_POS_LIMIT;
             st->move_dir = 1;
         }
-        /* Spine default faces left/front-left; mirror when moving right */
-        st->mirror_x = (st->move_dir > 0);
+        /* Spine default faces right; mirror horizontally when moving left */
+        st->mirror_x = (st->move_dir < 0);
     }
 
     if (st->anim_hold_ms == 0U) {
@@ -172,7 +172,7 @@ void pet_core_tick_ms(pet_state_t *st, uint32_t dt_ms, int64_t now_epoch) {
             } else if (r < 75U) {
                 st->cur_anim = PET_ANIM_MOVE;
                 if ((next_rng(st) & 1U) == 0U) st->move_dir = -st->move_dir;
-                st->mirror_x = (st->move_dir > 0);
+                st->mirror_x = (st->move_dir < 0);
             } else {
                 st->cur_anim = PET_ANIM_SIT;
             }
