@@ -24,9 +24,9 @@ Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Pa
   - **Pong** (`app_pong.c`): Low-latency arcade Pong vs CPU (`UP`/`DOWN` hold paddle control, first to 7).
   - **TOTP 2FA** (`app_totp.c`): RFC 6238 SHA-1 6-digit authenticator demo with 30 s countdown bar.
   - **Pets** (`app_pets.c`): Stage 4 **Rosmontis (`391_rosmon`)** virtual deskpet featuring 62 pre-rendered Spine 3.8 chibi sprite frames (`Relax`, `Interact`, `Move`, `Sit`, `Sleep`), hunger/thirst/mood/energy/trust gameplay, NVS persistence, and localized PRTS Wiki voice lines.
-  - **Showcase** (`app_showcase.c`): Full-screen `240×320` Dual-LOD live dynamic illustration of Rosmontis (`2025#sale#4` — *Weightless Dream*) with streaming zoom (`Full` / `Mid` / `Focus` / `Close`), PRTS dossier overlay, and July 6 birthday notice.
+  - **Showcase** (`app_showcase.c`): Full-screen `240×320` 2× SSAA Dual-LOD live dynamic illustration of Rosmontis (`2025#sale#4` — *Weightless Dream*) with ~15 FPS temporal sub-frame interpolation, streaming bilinear zoom (`Full` / `Mid` / `Focus` / `Close`), multi-dialog PRTS dossier cards (`1/2` & `2/2`), and July 6 birthday notice.
   - **System** (`app_system.c`): 4 scrollable telemetry & diagnostic cards (Perf & Memory, CW2017 Battery, Live GPIO0 Button ADC Monitor, and Render Benchmark).
-  - **Settings** (`app_settings.c`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, Network (Wi-Fi/BT placeholder), About (Firmware `v0.4.5`, Chip/SN/MAC, Storage/DRAM), and Reset Defaults.
+  - **Settings** (`app_settings.c`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, Network (Wi-Fi/BT placeholder), About (Firmware `v0.4.6`, Chip/SN/MAC, Storage/DRAM), and Reset Defaults.
 
 ## Controls
 

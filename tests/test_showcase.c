@@ -1,6 +1,7 @@
 #include "showcase_render.h"
 #include "showcase_rosmon_data.h"
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -11,24 +12,59 @@ static void test_strip_rendering(void) {
         SHOWCASE_ZOOM_FOCUS_Q8,
         SHOWCASE_ZOOM_CLOSE_Q8,
     };
-    uint16_t strip[SHOWCASE_W * 16U];
+    static const uint8_t BLENDS[4] = {0, 8, 16, 24};
+    uint16_t strip[SHOWCASE_W * 24U];
 
     for (size_t zi = 0; zi < 4; zi++) {
         const uint16_t z = ZOOMS[zi];
-        for (uint8_t f = 0; f < SHOWCASE_FRAME_COUNT; f++) {
-            uint16_t first = 0;
-            uint32_t diffs = 0;
-            for (int32_t y = 0; y < (int32_t)SHOWCASE_H; y += 16) {
-                showcase_render_strip(f, z, y, 16, strip);
-                if (y == 0) first = strip[0];
-                for (size_t i = 0; i < SHOWCASE_W * 16U; i++) {
-                    if (strip[i] != first) diffs++;
+        for (int hq = 0; hq <= 1; hq++) {
+            for (size_t bi = 0; bi < 4; bi++) {
+                const uint8_t bq = BLENDS[bi];
+                for (uint8_t f = 0; f < SHOWCASE_FRAME_COUNT; f++) {
+                    const uint8_t nf = (uint8_t)((f + 1U) % SHOWCASE_FRAME_COUNT);
+                    uint16_t first = 0;
+                    uint32_t diffs = 0;
+                    for (int32_t y = 0; y < (int32_t)SHOWCASE_H; y += 24) {
+                        int32_t h = (int32_t)SHOWCASE_H - y;
+                        if (h > 24) h = 24;
+                        showcase_render_strip(f, nf, bq, z, hq != 0, y, h, strip);
+                        if (y == 0) first = strip[0];
+                        for (int32_t i = 0; i < (int32_t)SHOWCASE_W * h; i++) {
+                            if (strip[i] != first) diffs++;
+                        }
+                    }
+                    assert(diffs > 10000U);
                 }
             }
-            assert(diffs > 10000U);
         }
     }
-    printf("  strip_rendering: PASS (20 frames x 4 zoom levels x 20 strips)\n");
+
+    /* Check seamless LOD0 (550) -> LOD1 (551) boundary handoff and mid-blend */
+    uint16_t strip_a[SHOWCASE_W * 24U];
+    uint16_t strip_b[SHOWCASE_W * 24U];
+    uint16_t strip_mid[SHOWCASE_W * 24U];
+    uint32_t handoff_diffs = 0;
+    uint32_t mid_diffs_a = 0;
+    uint32_t mid_diffs_b = 0;
+
+    showcase_render_strip(0, 1, 0, SHOWCASE_LOD1_ZOOM_Q8 - 1U, true, 144, 24, strip_a);
+    showcase_render_strip(0, 1, 0, SHOWCASE_LOD1_ZOOM_Q8, true, 144, 24, strip_b);
+    for (size_t i = 0; i < SHOWCASE_W * 24U; i++) {
+        if (strip_a[i] != strip_b[i]) handoff_diffs++;
+    }
+    assert(handoff_diffs > 500U); /* Non-trivial rendered pixels across LOD0/LOD1 boundary */
+
+    showcase_render_strip(0, 1, 0, SHOWCASE_ZOOM_FOCUS_Q8, true, 144, 24, strip_a);
+    showcase_render_strip(1, 2, 0, SHOWCASE_ZOOM_FOCUS_Q8, true, 144, 24, strip_b);
+    showcase_render_strip(0, 1, 16, SHOWCASE_ZOOM_FOCUS_Q8, true, 144, 24, strip_mid);
+    for (size_t i = 0; i < SHOWCASE_W * 24U; i++) {
+        if (strip_mid[i] != strip_a[i]) mid_diffs_a++;
+        if (strip_mid[i] != strip_b[i]) mid_diffs_b++;
+    }
+    assert(mid_diffs_a > 100U && mid_diffs_b > 100U);
+
+    printf("  strip_rendering: PASS (%u frames x 4 zooms x 2 quality x 4 blends + LOD handoff)\n",
+           (unsigned)SHOWCASE_FRAME_COUNT);
 }
 
 static void test_birthday_countdown(void) {

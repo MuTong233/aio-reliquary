@@ -11,8 +11,11 @@ from PIL import Image, ImageDraw
 
 OUT_W = 240
 OUT_H = 320
-FRAME_COUNT = 20
-FRAME_MS = 180
+SSAA = 2
+FRAME_COUNT = 24
+SUBFRAMES = 4
+TICK_MS = 66
+FRAME_MS = SUBFRAMES * TICK_MS
 BG_RGB = (10, 14, 24)
 
 # Mathematically matched framing: LOD1 center (120,160) corresponds to LOD0 (106,170)
@@ -29,23 +32,44 @@ def rgb888_to_rgb565(r: int, g: int, b: int) -> int:
     return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
 
 
-def quantize_frame(rgba_bytes: bytes) -> tuple[list[int], bytes, Image.Image]:
-    im = Image.frombytes("RGBA", (OUT_W, OUT_H), rgba_bytes)
-    comp = Image.new("RGBA", (OUT_W, OUT_H), (*BG_RGB, 255))
+def composite_downsample(rgba_bytes: bytes) -> Image.Image:
+    ss_w = OUT_W * SSAA
+    ss_h = OUT_H * SSAA
+    im = Image.frombytes("RGBA", (ss_w, ss_h), rgba_bytes)
+    comp = Image.new("RGBA", (ss_w, ss_h), (*BG_RGB, 255))
     comp.alpha_composite(im)
-    rgb = comp.convert("RGB")
-    q = rgb.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG)
-    raw_pal = q.getpalette("RGB")
+    return comp.convert("RGB").resize((OUT_W, OUT_H), Image.Resampling.LANCZOS)
+
+
+def build_shared_palette(rgb_frames: list[Image.Image]) -> tuple[Image.Image, list[int]]:
+    sample_indices = [i for i in range(0, len(rgb_frames), 4)][:6]
+    strip = Image.new("RGB", (OUT_W, OUT_H * len(sample_indices)))
+    for row_idx, fi in enumerate(sample_indices):
+        strip.paste(rgb_frames[fi], (0, row_idx * OUT_H))
+    pal_img = strip.quantize(colors=256, method=Image.Quantize.LIBIMAGEQUANT)
+    raw_pal = pal_img.getpalette("RGB")
     assert raw_pal is not None
     pal565: list[int] = []
     for i in range(256):
-        r = raw_pal[i * 3]
-        g = raw_pal[i * 3 + 1]
-        b = raw_pal[i * 3 + 2]
-        pal565.append(rgb888_to_rgb565(r, g, b))
-    pixels = bytes(q.get_flattened_data())
-    assert len(pixels) == OUT_W * OUT_H
-    return pal565, pixels, q.convert("RGB")
+        if i * 3 + 2 < len(raw_pal):
+            r = raw_pal[i * 3]
+            g = raw_pal[i * 3 + 1]
+            b = raw_pal[i * 3 + 2]
+            pal565.append(rgb888_to_rgb565(r, g, b))
+        else:
+            pal565.append(0)
+    return pal_img, pal565
+
+
+def quantize_lod(rgb_frames: list[Image.Image]) -> tuple[list[int], list[tuple[bytes, Image.Image]]]:
+    pal_img, pal565 = build_shared_palette(rgb_frames)
+    out: list[tuple[bytes, Image.Image]] = []
+    for rgb in rgb_frames:
+        q = rgb.quantize(palette=pal_img, dither=Image.Dither.FLOYDSTEINBERG)
+        pixels = bytes(q.get_flattened_data())
+        assert len(pixels) == OUT_W * OUT_H
+        out.append((pixels, q.convert("RGB")))
+    return pal565, out
 
 
 def main() -> None:
@@ -96,6 +120,9 @@ def main() -> None:
         lod0_dir.mkdir()
         lod1_dir.mkdir()
 
+        ss_w = OUT_W * SSAA
+        ss_h = OUT_H * SSAA
+
         subprocess.run(
             [
                 str(renderer_bin),
@@ -105,11 +132,11 @@ def main() -> None:
                 str(tex_w),
                 str(tex_h),
                 str(lod0_dir),
-                str(OUT_W),
-                str(OUT_H),
-                f"{LOD0_SCALE:.6f}",
-                f"{LOD0_OFF_X:.3f}",
-                f"{LOD0_OFF_Y:.3f}",
+                str(ss_w),
+                str(ss_h),
+                f"{LOD0_SCALE * SSAA:.6f}",
+                f"{LOD0_OFF_X * SSAA:.3f}",
+                f"{LOD0_OFF_Y * SSAA:.3f}",
                 f"Idle:{FRAME_COUNT}",
             ],
             check=True,
@@ -123,21 +150,27 @@ def main() -> None:
                 str(tex_w),
                 str(tex_h),
                 str(lod1_dir),
-                str(OUT_W),
-                str(OUT_H),
-                f"{LOD1_SCALE:.6f}",
-                f"{LOD1_OFF_X:.3f}",
-                f"{LOD1_OFF_Y:.3f}",
+                str(ss_w),
+                str(ss_h),
+                f"{LOD1_SCALE * SSAA:.6f}",
+                f"{LOD1_OFF_X * SSAA:.3f}",
+                f"{LOD1_OFF_Y * SSAA:.3f}",
                 f"Idle:{FRAME_COUNT}",
             ],
             check=True,
         )
 
-        lod0_frames: list[tuple[list[int], bytes, Image.Image]] = []
-        lod1_frames: list[tuple[list[int], bytes, Image.Image]] = []
-        for f in range(FRAME_COUNT):
-            lod0_frames.append(quantize_frame((lod0_dir / f"Idle_{f:02d}.rgba").read_bytes()))
-            lod1_frames.append(quantize_frame((lod1_dir / f"Idle_{f:02d}.rgba").read_bytes()))
+        lod0_rgb = [
+            composite_downsample((lod0_dir / f"Idle_{f:02d}.rgba").read_bytes())
+            for f in range(FRAME_COUNT)
+        ]
+        lod1_rgb = [
+            composite_downsample((lod1_dir / f"Idle_{f:02d}.rgba").read_bytes())
+            for f in range(FRAME_COUNT)
+        ]
+
+        lod0_pal, lod0_frames = quantize_lod(lod0_rgb)
+        lod1_pal, lod1_frames = quantize_lod(lod1_rgb)
 
         if args.preview:
             cols = 4
@@ -146,13 +179,13 @@ def main() -> None:
             ph = 2 * (OUT_H + 22) + pad
             sheet = Image.new("RGB", (pw, ph), (16, 20, 32))
             draw = ImageDraw.Draw(sheet)
-            sample_idxs = [0, 5, 10, 15]
+            sample_idxs = [0, 6, 12, 18]
             for c, fi in enumerate(sample_idxs):
                 x = pad + c * (OUT_W + pad)
                 draw.text((x, 4), f"Full f{fi}", fill=(94, 234, 212))
-                sheet.paste(lod0_frames[fi][2], (x, 20))
+                sheet.paste(lod0_frames[fi][1], (x, 20))
                 draw.text((x, OUT_H + 26), f"Focus f{fi}", fill=(167, 139, 250))
-                sheet.paste(lod1_frames[fi][2], (x, OUT_H + 42))
+                sheet.paste(lod1_frames[fi][1], (x, OUT_H + 42))
             args.preview.parent.mkdir(parents=True, exist_ok=True)
             sheet.save(args.preview)
             print(f"Saved preview to {args.preview}")
@@ -169,6 +202,8 @@ def main() -> None:
 #define SHOWCASE_W             {OUT_W}U
 #define SHOWCASE_H             {OUT_H}U
 #define SHOWCASE_FRAME_COUNT   {FRAME_COUNT}U
+#define SHOWCASE_SUBFRAMES     {SUBFRAMES}U
+#define SHOWCASE_TICK_MS       {TICK_MS}U
 #define SHOWCASE_FRAME_MS      {FRAME_MS}U
 #define SHOWCASE_LOD0_ANCHOR_X 106
 #define SHOWCASE_LOD0_ANCHOR_Y 170
@@ -191,16 +226,22 @@ extern const showcase_frame_t g_showcase_focus[SHOWCASE_FRAME_COUNT];
             "",
         ]
 
-        def emit_lod(prefix: str, frames: list[tuple[list[int], bytes, Image.Image]], table_name: str) -> None:
+        def emit_lod(
+            prefix: str,
+            pal: list[int],
+            frames: list[tuple[bytes, Image.Image]],
+            table_name: str,
+        ) -> None:
+            psym = f"s_{prefix}_pal"
+            lines.append(f"static const uint16_t {psym}[256] = {{")
+            for off in range(0, 256, 12):
+                chunk = ", ".join(f"0x{v:04X}U" for v in pal[off : off + 12])
+                lines.append(f"    {chunk},")
+            lines.append("};")
+
             entries: list[str] = []
-            for idx, (pal, pxs, _) in enumerate(frames):
-                psym = f"s_{prefix}_pal_{idx}"
+            for idx, (pxs, _) in enumerate(frames):
                 xsym = f"s_{prefix}_px_{idx}"
-                lines.append(f"static const uint16_t {psym}[256] = {{")
-                for off in range(0, 256, 12):
-                    chunk = ", ".join(f"0x{v:04X}U" for v in pal[off : off + 12])
-                    lines.append(f"    {chunk},")
-                lines.append("};")
                 lines.append(f"static const uint8_t {xsym}[{OUT_W * OUT_H}] = {{")
                 for off in range(0, len(pxs), 24):
                     chunk = ", ".join(f"0x{b:02X}" for b in pxs[off : off + 24])
@@ -212,11 +253,11 @@ extern const showcase_frame_t g_showcase_focus[SHOWCASE_FRAME_COUNT];
             lines.append("};")
             lines.append("")
 
-        emit_lod("lod0", lod0_frames, "g_showcase_full")
-        emit_lod("lod1", lod1_frames, "g_showcase_focus")
+        emit_lod("lod0", lod0_pal, lod0_frames, "g_showcase_full")
+        emit_lod("lod1", lod1_pal, lod1_frames, "g_showcase_focus")
 
         c_path.write_text("\n".join(lines), encoding="utf-8")
-        total_bytes = 2 * FRAME_COUNT * (256 * 2 + OUT_W * OUT_H)
+        total_bytes = 2 * (256 * 2 + FRAME_COUNT * OUT_W * OUT_H)
         print(f"Generated {h_path} and {c_path} ({total_bytes} B = {total_bytes / 1024:.1f} KiB)")
 
 

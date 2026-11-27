@@ -14,15 +14,16 @@
 
 static const char *TAG = "app_showcase";
 
-#define SHOWCASE_STRIP_ROWS 16
-#define SHOWCASE_STRIP_BYTES (SHOWCASE_W * SHOWCASE_STRIP_ROWS * sizeof(uint16_t))
-#define SHOWCASE_ZOOM_STOPS 4
-#define SHOWCASE_HUD_HOLD_TICKS 25U /* ~4.5s at 180ms tick */
+#define SHOWCASE_STRIP_ROWS    24
+#define SHOWCASE_STRIP_BYTES   (SHOWCASE_W * SHOWCASE_STRIP_ROWS * sizeof(uint16_t))
+#define SHOWCASE_ZOOM_STOPS    4
+#define SHOWCASE_HUD_HOLD_TICKS 60U /* ~4.0s at 66ms tick */
 
 typedef enum {
     SC_OVERLAY_HUD = 0,
-    SC_OVERLAY_DOSSIER,
-    SC_OVERLAY_PURE,
+    SC_OVERLAY_INFO,  /* Dialog 1/2: Operator, Skin & Birthday */
+    SC_OVERLAY_QUOTE, /* Dialog 2/2: Quote & Controls */
+    SC_OVERLAY_PURE,  /* Clean full-screen artwork */
     SC_OVERLAY_COUNT,
 } sc_overlay_t;
 
@@ -40,7 +41,7 @@ static const str_id_t ZOOM_LABELS[SHOWCASE_ZOOM_STOPS] = {
     STR_SC_CLOSE,
 };
 
-static const uint32_t s_showcase_magic = 0x39100450U;
+static const uint32_t s_showcase_magic = 0x39100460U;
 static const lv_image_dsc_t s_showcase_src = {
     .header = {
         .magic = LV_IMAGE_HEADER_MAGIC,
@@ -59,20 +60,23 @@ static uint16_t *s_strip_pixels = NULL;
 static lv_draw_buf_t s_strip_buf;
 
 static uint8_t s_frame = 0U;
+static uint8_t s_subframe = 0U;
 static int s_zoom_idx = 2; /* Focus (2.15x) default */
 static uint16_t s_zoom_q8 = SHOWCASE_ZOOM_FOCUS_Q8;
 static bool s_paused = false;
+static bool s_zooming = false;
 static sc_overlay_t s_overlay = SC_OVERLAY_HUD;
 static uint32_t s_hud_ticks = SHOWCASE_HUD_HOLD_TICKS;
 
 static lv_obj_t *s_img = NULL;
 static lv_obj_t *s_hdr_pill = NULL;
-static lv_obj_t *s_hdr_title = NULL;
 static lv_obj_t *s_hdr_zoom = NULL;
 static lv_obj_t *s_bday_pill = NULL;
 static lv_obj_t *s_bday_lbl = NULL;
-static lv_obj_t *s_dossier_card = NULL;
-static lv_obj_t *s_dossier_bday = NULL;
+static lv_obj_t *s_hud_hint_pill = NULL;
+static lv_obj_t *s_info_card = NULL;
+static lv_obj_t *s_info_bday = NULL;
+static lv_obj_t *s_quote_card = NULL;
 static lv_timer_t *s_anim_timer = NULL;
 
 static lv_result_t sc_dec_info_cb(lv_image_decoder_t *decoder,
@@ -119,7 +123,9 @@ static lv_result_t sc_dec_get_area_cb(lv_image_decoder_t *decoder,
     int32_t h = full_area->y2 - y + 1;
     if (h > SHOWCASE_STRIP_ROWS) h = SHOWCASE_STRIP_ROWS;
 
-    showcase_render_strip(s_frame, s_zoom_q8, y, h, s_strip_pixels);
+    const uint8_t next_frame = (uint8_t)((s_frame + 1U) % SHOWCASE_FRAME_COUNT);
+    const uint8_t blend_q5 = s_zooming ? 0U : (uint8_t)((s_subframe * 32U) / SHOWCASE_SUBFRAMES);
+    showcase_render_strip(s_frame, next_frame, blend_q5, s_zoom_q8, !s_zooming, y, h, s_strip_pixels);
     lv_draw_buf_init(&s_strip_buf, SHOWCASE_W, (uint32_t)h,
                      LV_COLOR_FORMAT_RGB565, SHOWCASE_W * 2U,
                      s_strip_pixels, SHOWCASE_STRIP_BYTES);
@@ -167,6 +173,72 @@ static void zoom_anim_cb(void *var, int32_t v) {
     }
 }
 
+static void zoom_anim_done_cb(lv_anim_t *a) {
+    (void)a;
+    s_zooming = false;
+    if (s_img) {
+        lv_obj_invalidate(s_img);
+    }
+}
+
+static lv_obj_t *create_overlay_card(lv_obj_t *parent, int32_t pad_row, lv_color_t border_col) {
+    lv_obj_t *card = lv_obj_create(parent);
+    lv_obj_remove_style_all(card);
+    lv_obj_set_size(card, 208, LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(card, 14, 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x0B101B), 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_80, 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_border_color(card, border_col, 0);
+    lv_obj_set_style_pad_all(card, 12, 0);
+    lv_obj_set_style_pad_row(card, pad_row, 0);
+    lv_obj_set_layout(card, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_align(card, LV_ALIGN_BOTTOM_MID, 0, -20);
+    lv_obj_set_scrollable(card, false);
+    return card;
+}
+
+static lv_obj_t *create_card_header(lv_obj_t *card, const char *title, const lv_font_t *title_font,
+                                    lv_color_t title_col, const char *page_str) {
+    lv_obj_t *hdr = lv_obj_create(card);
+    lv_obj_remove_style_all(hdr);
+    lv_obj_set_size(hdr, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_layout(hdr, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scrollable(hdr, false);
+
+    lv_obj_t *t = lv_label_create(hdr);
+    lv_label_set_text(t, title);
+    lv_obj_set_style_text_font(t, title_font, 0);
+    lv_obj_set_style_text_color(t, title_col, 0);
+
+    lv_obj_t *p = lv_label_create(hdr);
+    lv_label_set_text(p, page_str);
+    lv_obj_set_style_text_font(p, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(p, lv_color_hex(0x94A3B8), 0);
+    return hdr;
+}
+
+static lv_obj_t *create_wrapped_label(lv_obj_t *card, const char *text, lv_color_t color) {
+    lv_obj_t *lbl = lv_label_create(card);
+    lv_obj_set_width(lbl, 184);
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
+    if (text) lv_label_set_text(lbl, text);
+    lv_obj_set_style_text_font(lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(lbl, color, 0);
+    return lbl;
+}
+
+static void create_divider(lv_obj_t *card) {
+    lv_obj_t *div = lv_obj_create(card);
+    lv_obj_remove_style_all(div);
+    lv_obj_set_size(div, LV_PCT(100), 1);
+    lv_obj_set_style_bg_color(div, lv_color_hex(0x24324A), 0);
+    lv_obj_set_style_bg_opa(div, LV_OPA_COVER, 0);
+}
+
 static void refresh_overlays(void) {
     struct tm t;
     rtc_clock_get(&t);
@@ -179,7 +251,7 @@ static void refresh_overlays(void) {
                                   i18n_str(ZOOM_LABELS[s_zoom_idx]), i18n_str(STR_SC_PAUSED));
         } else {
             const uint32_t tenths = ((uint32_t)ZOOM_PRESETS[s_zoom_idx] * 10U + 128U) / 256U;
-            lv_label_set_text_fmt(s_hdr_zoom, "%s %lu.%lux",
+            lv_label_set_text_fmt(s_hdr_zoom, "%s · %lu.%lux",
                                   i18n_str(ZOOM_LABELS[s_zoom_idx]),
                                   (unsigned long)(tenths / 10U),
                                   (unsigned long)(tenths % 10U));
@@ -193,27 +265,33 @@ static void refresh_overlays(void) {
             lv_label_set_text_fmt(s_bday_lbl, i18n_str(STR_SC_BDAY_IN), bday_days);
         }
     }
-    if (s_dossier_bday) {
+    if (s_info_bday) {
         if (is_bday) {
-            lv_label_set_text(s_dossier_bday, i18n_str(STR_SC_BDAY_TODAY));
-            lv_obj_set_style_text_color(s_dossier_bday, lv_color_hex(0xF5B942), 0);
+            lv_label_set_text(s_info_bday, i18n_str(STR_SC_BDAY_TODAY));
+            lv_obj_set_style_text_color(s_info_bday, lv_color_hex(0xF5B942), 0);
         } else {
-            lv_label_set_text_fmt(s_dossier_bday, i18n_str(STR_SC_BDAY_IN), bday_days);
-            lv_obj_set_style_text_color(s_dossier_bday, ui_accent_color(), 0);
+            lv_label_set_text_fmt(s_info_bday, i18n_str(STR_SC_BDAY_IN), bday_days);
+            lv_obj_set_style_text_color(s_info_bday, ui_accent_color(), 0);
         }
     }
 
-    const bool show_hud = (s_overlay == SC_OVERLAY_DOSSIER) ||
-                          (s_overlay == SC_OVERLAY_HUD && s_hud_ticks > 0U);
-    if (s_hdr_pill) lv_obj_set_hidden(s_hdr_pill, !show_hud);
+    const bool hud_active = (s_overlay == SC_OVERLAY_HUD && s_hud_ticks > 0U);
+    const bool show_hdr = (s_overlay == SC_OVERLAY_INFO || s_overlay == SC_OVERLAY_QUOTE || hud_active);
+    if (s_hdr_pill) lv_obj_set_hidden(s_hdr_pill, !show_hdr);
+    if (s_hud_hint_pill) lv_obj_set_hidden(s_hud_hint_pill, !hud_active);
     if (s_bday_pill) lv_obj_set_hidden(s_bday_pill, !(is_bday && s_overlay != SC_OVERLAY_PURE));
-    if (s_dossier_card) lv_obj_set_hidden(s_dossier_card, s_overlay != SC_OVERLAY_DOSSIER);
+    if (s_info_card) lv_obj_set_hidden(s_info_card, s_overlay != SC_OVERLAY_INFO);
+    if (s_quote_card) lv_obj_set_hidden(s_quote_card, s_overlay != SC_OVERLAY_QUOTE);
 }
 
 static void sc_timer_cb(lv_timer_t *timer) {
     (void)timer;
-    if (!s_paused) {
-        s_frame = (uint8_t)((s_frame + 1U) % SHOWCASE_FRAME_COUNT);
+    if (!s_paused && !s_zooming) {
+        s_subframe++;
+        if (s_subframe >= SHOWCASE_SUBFRAMES) {
+            s_subframe = 0U;
+            s_frame = (uint8_t)((s_frame + 1U) % SHOWCASE_FRAME_COUNT);
+        }
         if (s_img) lv_obj_invalidate(s_img);
     }
     if (s_overlay == SC_OVERLAY_HUD && s_hud_ticks > 0U) {
@@ -232,14 +310,16 @@ static void start_zoom_to(int next_idx) {
         s_hud_ticks = SHOWCASE_HUD_HOLD_TICKS;
     }
 
+    s_zooming = true;
     lv_anim_delete(&s_zoom_q8, zoom_anim_cb);
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, &s_zoom_q8);
     lv_anim_set_values(&a, (int32_t)s_zoom_q8, (int32_t)ZOOM_PRESETS[s_zoom_idx]);
-    lv_anim_set_duration(&a, 280);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_duration(&a, 340);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
     lv_anim_set_exec_cb(&a, zoom_anim_cb);
+    lv_anim_set_completed_cb(&a, zoom_anim_done_cb);
     lv_anim_start(&a);
     refresh_overlays();
 }
@@ -258,9 +338,11 @@ static void showcase_enter(lv_obj_t *viewport) {
     ui_shell_set_fullscreen(true);
 
     s_frame = 0U;
+    s_subframe = 0U;
     s_zoom_idx = 2; /* Concentrated Focus view by default */
     s_zoom_q8 = ZOOM_PRESETS[s_zoom_idx];
     s_paused = false;
+    s_zooming = false;
     s_overlay = SC_OVERLAY_HUD;
     s_hud_ticks = SHOWCASE_HUD_HOLD_TICKS;
 
@@ -269,30 +351,25 @@ static void showcase_enter(lv_obj_t *viewport) {
     lv_obj_set_pos(s_img, 0, 0);
     lv_obj_set_size(s_img, SHOWCASE_W, SHOWCASE_H);
 
-    /* Top floating HUD pill (inset safely below 30px rounded corners) */
     const lv_color_t accent = ui_accent_color();
+
+    /* Top Compact Zoom Pill (inset below 30px rounded top corners) */
     s_hdr_pill = lv_obj_create(viewport);
     lv_obj_remove_style_all(s_hdr_pill);
-    lv_obj_set_size(s_hdr_pill, 198, 28);
-    lv_obj_set_style_radius(s_hdr_pill, 14, 0);
+    lv_obj_set_size(s_hdr_pill, LV_SIZE_CONTENT, 26);
+    lv_obj_set_style_radius(s_hdr_pill, 13, 0);
     lv_obj_set_style_bg_color(s_hdr_pill, lv_color_hex(0x0B101B), 0);
     lv_obj_set_style_bg_opa(s_hdr_pill, LV_OPA_70, 0);
     lv_obj_set_style_border_width(s_hdr_pill, 1, 0);
     lv_obj_set_style_border_color(s_hdr_pill, accent, 0);
-    lv_obj_set_style_pad_hor(s_hdr_pill, 10, 0);
-    lv_obj_align(s_hdr_pill, LV_ALIGN_TOP_MID, 0, 12);
+    lv_obj_set_style_pad_hor(s_hdr_pill, 14, 0);
+    lv_obj_align(s_hdr_pill, LV_ALIGN_TOP_MID, 0, 14);
     lv_obj_set_scrollable(s_hdr_pill, false);
-
-    s_hdr_title = lv_label_create(s_hdr_pill);
-    lv_label_set_text(s_hdr_title, i18n_str(STR_SC_SKIN_NAME));
-    lv_obj_set_style_text_font(s_hdr_title, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(s_hdr_title, lv_color_hex(0xF8FAFC), 0);
-    lv_obj_align(s_hdr_title, LV_ALIGN_LEFT_MID, 0, 0);
 
     s_hdr_zoom = lv_label_create(s_hdr_pill);
     lv_obj_set_style_text_font(s_hdr_zoom, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(s_hdr_zoom, accent, 0);
-    lv_obj_align(s_hdr_zoom, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_center(s_hdr_zoom);
 
     /* Gold Birthday Banner (auto-shown on July 6) */
     s_bday_pill = lv_obj_create(viewport);
@@ -304,7 +381,7 @@ static void showcase_enter(lv_obj_t *viewport) {
     lv_obj_set_style_border_width(s_bday_pill, 1, 0);
     lv_obj_set_style_border_color(s_bday_pill, lv_color_hex(0xF5B942), 0);
     lv_obj_set_style_pad_hor(s_bday_pill, 10, 0);
-    lv_obj_align(s_bday_pill, LV_ALIGN_TOP_MID, 0, 44);
+    lv_obj_align(s_bday_pill, LV_ALIGN_TOP_MID, 0, 46);
     lv_obj_set_scrollable(s_bday_pill, false);
 
     s_bday_lbl = lv_label_create(s_bday_pill);
@@ -312,51 +389,45 @@ static void showcase_enter(lv_obj_t *viewport) {
     lv_obj_set_style_text_color(s_bday_lbl, lv_color_hex(0xF5B942), 0);
     lv_obj_center(s_bday_lbl);
 
-    /* PRTS Operator Dossier Card (toggled with OK) */
-    s_dossier_card = lv_obj_create(viewport);
-    lv_obj_remove_style_all(s_dossier_card);
-    lv_obj_set_size(s_dossier_card, 206, 114);
-    lv_obj_set_style_radius(s_dossier_card, 14, 0);
-    lv_obj_set_style_bg_color(s_dossier_card, lv_color_hex(0x0B101B), 0);
-    lv_obj_set_style_bg_opa(s_dossier_card, LV_OPA_80, 0);
-    lv_obj_set_style_border_width(s_dossier_card, 1, 0);
-    lv_obj_set_style_border_color(s_dossier_card, accent, 0);
-    lv_obj_set_style_pad_all(s_dossier_card, 10, 0);
-    lv_obj_align(s_dossier_card, LV_ALIGN_BOTTOM_MID, 0, -18);
-    lv_obj_set_scrollable(s_dossier_card, false);
+    /* Bottom Compact HUD Hint Pill */
+    s_hud_hint_pill = lv_obj_create(viewport);
+    lv_obj_remove_style_all(s_hud_hint_pill);
+    lv_obj_set_size(s_hud_hint_pill, LV_SIZE_CONTENT, 22);
+    lv_obj_set_style_radius(s_hud_hint_pill, 11, 0);
+    lv_obj_set_style_bg_color(s_hud_hint_pill, lv_color_hex(0x0B101B), 0);
+    lv_obj_set_style_bg_opa(s_hud_hint_pill, LV_OPA_60, 0);
+    lv_obj_set_style_border_width(s_hud_hint_pill, 1, 0);
+    lv_obj_set_style_border_color(s_hud_hint_pill, lv_color_hex(0x24324A), 0);
+    lv_obj_set_style_pad_hor(s_hud_hint_pill, 12, 0);
+    lv_obj_align(s_hud_hint_pill, LV_ALIGN_BOTTOM_MID, 0, -18);
+    lv_obj_set_scrollable(s_hud_hint_pill, false);
 
-    lv_obj_t *d_name = lv_label_create(s_dossier_card);
-    lv_label_set_text_fmt(d_name, "%s · 6★", i18n_str(STR_PET_ROSMON));
-    lv_obj_set_style_text_font(d_name, &font_sarasa_18, 0);
-    lv_obj_set_style_text_color(d_name, lv_color_hex(0xF8FAFC), 0);
-    lv_obj_align(d_name, LV_ALIGN_TOP_LEFT, 0, -2);
+    lv_obj_t *hud_hint_lbl = lv_label_create(s_hud_hint_pill);
+    lv_label_set_text(hud_hint_lbl, i18n_str(STR_SC_HUD_HINT));
+    lv_obj_set_style_text_font(hud_hint_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(hud_hint_lbl, lv_color_hex(0xCBD5E1), 0);
+    lv_obj_center(hud_hint_lbl);
 
-    lv_obj_t *d_series = lv_label_create(s_dossier_card);
-    lv_label_set_text(d_series, i18n_str(STR_SC_SKIN_SERIES));
-    lv_obj_set_style_text_font(d_series, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(d_series, lv_color_hex(0x94A3B8), 0);
-    lv_obj_align(d_series, LV_ALIGN_TOP_LEFT, 0, 21);
+    /* Dialog 1/2: Operator, Skin & Birthday */
+    s_info_card = create_overlay_card(viewport, 5, accent);
+    char op_title[48];
+    snprintf(op_title, sizeof(op_title), "%s · 6★", i18n_str(STR_PET_ROSMON));
+    create_card_header(s_info_card, op_title, &font_sarasa_18, lv_color_hex(0xF8FAFC), "1/2");
+    create_wrapped_label(s_info_card, i18n_str(STR_SC_SKIN_NAME), accent);
+    create_wrapped_label(s_info_card, i18n_str(STR_SC_SKIN_SERIES), lv_color_hex(0x94A3B8));
+    create_wrapped_label(s_info_card, i18n_str(STR_SC_PROFILE), lv_color_hex(0xCBD5E1));
+    create_divider(s_info_card);
+    s_info_bday = create_wrapped_label(s_info_card, NULL, accent);
 
-    lv_obj_t *d_prof = lv_label_create(s_dossier_card);
-    lv_label_set_text(d_prof, i18n_str(STR_SC_PROFILE));
-    lv_obj_set_style_text_font(d_prof, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(d_prof, lv_color_hex(0xCBD5E1), 0);
-    lv_obj_align(d_prof, LV_ALIGN_TOP_LEFT, 0, 39);
-
-    s_dossier_bday = lv_label_create(s_dossier_card);
-    lv_obj_set_style_text_font(s_dossier_bday, &font_sarasa_14, 0);
-    lv_obj_align(s_dossier_bday, LV_ALIGN_TOP_LEFT, 0, 57);
-
-    lv_obj_t *d_quote = lv_label_create(s_dossier_card);
-    lv_obj_set_width(d_quote, 184);
-    lv_label_set_long_mode(d_quote, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(d_quote, i18n_str(STR_SC_QUOTE));
-    lv_obj_set_style_text_font(d_quote, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(d_quote, lv_color_hex(0x94A3B8), 0);
-    lv_obj_align(d_quote, LV_ALIGN_BOTTOM_LEFT, 0, 2);
+    /* Dialog 2/2: Quote & Controls */
+    s_quote_card = create_overlay_card(viewport, 6, accent);
+    create_card_header(s_quote_card, i18n_str(STR_SC_SKIN_NAME), &font_sarasa_14, accent, "2/2");
+    create_wrapped_label(s_quote_card, i18n_str(STR_SC_QUOTE), lv_color_hex(0xF8FAFC));
+    create_divider(s_quote_card);
+    create_wrapped_label(s_quote_card, i18n_str(STR_HINT_SHOWCASE), lv_color_hex(0x94A3B8));
 
     refresh_overlays();
-    s_anim_timer = lv_timer_create(sc_timer_cb, SHOWCASE_FRAME_MS, NULL);
+    s_anim_timer = lv_timer_create(sc_timer_cb, SHOWCASE_TICK_MS, NULL);
 }
 
 static void showcase_exit(void) {
@@ -365,16 +436,18 @@ static void showcase_exit(void) {
         s_anim_timer = NULL;
     }
     lv_anim_delete(&s_zoom_q8, zoom_anim_cb);
+    s_zooming = false;
     ui_shell_set_fullscreen(false);
 
     s_img = NULL;
     s_hdr_pill = NULL;
-    s_hdr_title = NULL;
     s_hdr_zoom = NULL;
     s_bday_pill = NULL;
     s_bday_lbl = NULL;
-    s_dossier_card = NULL;
-    s_dossier_bday = NULL;
+    s_hud_hint_pill = NULL;
+    s_info_card = NULL;
+    s_info_bday = NULL;
+    s_quote_card = NULL;
 }
 
 static void showcase_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
@@ -403,7 +476,7 @@ static void showcase_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
 }
 
 static bool showcase_on_back(void) {
-    if (s_overlay == SC_OVERLAY_DOSSIER) {
+    if (s_overlay == SC_OVERLAY_INFO || s_overlay == SC_OVERLAY_QUOTE) {
         s_overlay = SC_OVERLAY_HUD;
         s_hud_ticks = SHOWCASE_HUD_HOLD_TICKS;
         refresh_overlays();
