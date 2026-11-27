@@ -298,7 +298,7 @@ void ui_shell_init(void) {
     lv_obj_set_style_radius(s_rec_pill, 8, 0);
     lv_obj_set_style_bg_opa(s_rec_pill, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_rec_pill, 1, 0);
-    lv_obj_align(s_rec_pill, LV_ALIGN_RIGHT_MID, -74, 1);
+    lv_obj_align(s_rec_pill, LV_ALIGN_RIGHT_MID, -84, 1);
     lv_obj_set_hidden(s_rec_pill, true);
 
     s_rec_lbl = lv_label_create(s_rec_pill);
@@ -314,7 +314,7 @@ void ui_shell_init(void) {
     s_bat_icon_lbl = lv_label_create(s_status_bar);
     lv_label_set_text(s_bat_icon_lbl, LV_SYMBOL_BATTERY_EMPTY);
     lv_obj_set_style_text_font(s_bat_icon_lbl, &lv_font_montserrat_14, 0);
-    lv_obj_align(s_bat_icon_lbl, LV_ALIGN_RIGHT_MID, -52, 1);
+    lv_obj_align(s_bat_icon_lbl, LV_ALIGN_RIGHT_MID, -62, 1);
 
     s_viewport = lv_obj_create(s_root_scr);
     lv_obj_remove_style_all(s_viewport);

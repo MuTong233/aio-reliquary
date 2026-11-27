@@ -51,10 +51,33 @@ static void tick_1s_timer_cb(lv_timer_t *timer) {
     ui_shell_tick_1s();
 }
 
+static const char *reset_reason_name(esp_reset_reason_t r) {
+    switch (r) {
+    case ESP_RST_POWERON:    return "POWERON";
+    case ESP_RST_EXT:        return "EXT";
+    case ESP_RST_SW:         return "SW";
+    case ESP_RST_PANIC:      return "PANIC";
+    case ESP_RST_INT_WDT:    return "INT_WDT";
+    case ESP_RST_TASK_WDT:   return "TASK_WDT";
+    case ESP_RST_WDT:        return "WDT";
+    case ESP_RST_DEEPSLEEP:  return "DEEPSLEEP";
+    case ESP_RST_BROWNOUT:   return "BROWNOUT";
+    case ESP_RST_SDIO:       return "SDIO";
+    case ESP_RST_USB:        return "USB";
+    case ESP_RST_JTAG:       return "JTAG";
+    case ESP_RST_EFUSE:      return "EFUSE";
+    case ESP_RST_PWR_GLITCH: return "PWR_GLITCH";
+    case ESP_RST_CPU_LOCKUP: return "CPU_LOCKUP";
+    default:                 return "UNKNOWN";
+    }
+}
+
 void app_main(void) {
     const esp_app_desc_t *desc = esp_app_get_description();
-    ESP_LOGI(TAG, "Boot aio-reliquary v%s | IDF=%s | LVGL=%d.%d.%d | free_heap=%lu B",
+    const esp_reset_reason_t rst = esp_reset_reason();
+    ESP_LOGI(TAG, "Boot aio-reliquary v%s | reset=%s (%d) | IDF=%s | LVGL=%d.%d.%d | free_heap=%lu B",
              desc ? desc->version : "?",
+             reset_reason_name(rst), (int)rst,
              esp_get_idf_version(),
              LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH,
              (unsigned long)esp_get_free_heap_size());

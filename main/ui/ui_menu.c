@@ -6,6 +6,7 @@
 static const ui_app_desc_t *const APPS[] = {
     &g_app_calendar,
     &g_app_recorder,
+    &g_app_midi,
     &g_app_gallery,
     &g_app_stopwatch,
     &g_app_countdown,

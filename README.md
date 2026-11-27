@@ -13,9 +13,10 @@ Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Pa
   - **Page 2 — Desk Calendar**: Large day number, weekday/month, 7-day week strip highlighting today, and month progress bar.
   - **Page 3 — System Vitals**: Dual LVGL arc gauges for CPU % and free heap KB, plus FPS, tasks, DMA max block, and uptime.
   - **Page 4 — Power & Audio Glance**: CW2017 battery SOC arc gauge with mV readout alongside CW2017 and ES8311 status tiles.
-- **Scrollable Animated Application Menu & 11 Apps** (`main/ui/ui_menu.c`):
+- **Scrollable Animated Application Menu & 12 Apps** (`main/ui/ui_menu.c`):
   - **Calendar** (`app_calendar.c`): Interactive monthly `lv_calendar` grid with month stepping and quick jump to today.
   - **Recorder** (`app_recorder.c`): 12-bar live VU visualizer, 2.5 s 16 kHz ES8311 microphone recording with session playback, C5→E5→G5 test chime, and inline volume control.
+  - **MIDI Player** (`app_midi.c`): 12-voice polyphonic piano synthesizer (`22,050 Hz` ES8311 playback) with Casio CTK-230 `Piano1` wavetable, 5 embedded MIDI tracks, 12-bar spectrum visualizer, and inline volume control.
   - **Gallery** (`app_gallery.c`): `120×160` LUT-accelerated RGB565 `lv_canvas` featuring 8 artworks (Aurora Wave, Metaballs, Sunset Grid, Starfield, Matrix Rain, Ember Fire, Mandelbrot, Color Bars) with **double-click `OK` fullscreen toggle** (`240×320`).
   - **Stopwatch** (`app_stopwatch.c`): Microsecond-accurate `esp_timer` `MM:SS.d` timer, start/pause, up to 4 laps, and scrollable lap list.
   - **Countdown** (`app_countdown.c`): Preset focus timer (`1m–25m`) with arc ring and ES8311 alarm chime.
@@ -24,7 +25,7 @@ Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Pa
   - **TOTP 2FA** (`app_totp.c`): RFC 6238 SHA-1 6-digit authenticator demo with 30 s countdown bar.
   - **Pets** (`app_pets.c`): Stage 3 PRTS Arknights deskpet preview (`Relax / Interact / Move / Sit / Sleep` states) ahead of Stage 4 sprite streaming.
   - **System** (`app_system.c`): 4 scrollable telemetry & diagnostic cards (Perf & Memory, CW2017 Battery, Live GPIO0 Button ADC Monitor, and Render Benchmark).
-  - **Settings** (`app_settings.c`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, Network (Wi-Fi/BT placeholder), About (Firmware `v0.3.0`, Chip/SN/MAC, Storage/DRAM), and Reset Defaults.
+  - **Settings** (`app_settings.c`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, Network (Wi-Fi/BT placeholder), About (Firmware `v0.3.1`, Chip/SN/MAC, Storage/DRAM), and Reset Defaults.
 
 ## Controls
 
@@ -98,7 +99,7 @@ aio-reliquary/
 │   ├── battery_service.[ch]  # Background CW2017 polling task
 │   ├── sys_stats.[ch]        # FreeRTOS CPU/heap/DMA/uptime sampler
 │   ├── fonts/                # Sarasa UI SC rasterized C fonts (14/18/28/48/64)
-│   └── ui/                   # Shell, Home pages, App Menu, and 11 applications
+│   └── ui/                   # Shell, Home pages, App Menu, and 12 applications
 └── tools/
     ├── build.sh              # Build, merge, verify, and optional NVS backup import
     ├── import_backup_nvs.py  # Extracts NVS/PHY from vendor *-full-flash.bin dumps

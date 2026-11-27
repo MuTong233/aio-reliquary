@@ -23,6 +23,7 @@ typedef struct {
 
 extern const ui_app_desc_t g_app_calendar;
 extern const ui_app_desc_t g_app_recorder;
+extern const ui_app_desc_t g_app_midi;
 extern const ui_app_desc_t g_app_gallery;
 extern const ui_app_desc_t g_app_stopwatch;
 extern const ui_app_desc_t g_app_countdown;

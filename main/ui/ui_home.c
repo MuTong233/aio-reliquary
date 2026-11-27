@@ -34,7 +34,6 @@ static lv_obj_t *s_date_lbl;
 static lv_obj_t *s_sec_fill;
 static lv_obj_t *s_glance_lbl;
 static lv_obj_t *s_apps_cue_lbl;
-static lv_obj_t *s_theme_lbl;
 
 /* Analog clock lines */
 static lv_obj_t *s_hand_hour;
@@ -244,9 +243,6 @@ static void refresh_page0_clock(const struct tm *t) {
     if (s_apps_cue_lbl && hm_changed) {
         lv_label_set_text(s_apps_cue_lbl, i18n_str(STR_HOME_OPEN_APPS));
         lv_obj_set_style_text_color(s_apps_cue_lbl, ui_accent_color(), 0);
-    }
-    if (s_theme_lbl && hm_changed) {
-        lv_label_set_text(s_theme_lbl, i18n_clock_theme_name(theme));
     }
 
     if (s_hand_sec) {
@@ -562,11 +558,6 @@ static void build_clock_minimal(lv_obj_t *p) {
     s_apps_cue_lbl = lv_label_create(glance);
     lv_obj_set_style_text_font(s_apps_cue_lbl, &font_sarasa_14, 0);
     lv_obj_align(s_apps_cue_lbl, LV_ALIGN_BOTTOM_LEFT, 2, 0);
-
-    s_theme_lbl = lv_label_create(glance);
-    lv_obj_set_style_text_font(s_theme_lbl, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(s_theme_lbl, ui_text_dim_color(), 0);
-    lv_obj_align(s_theme_lbl, LV_ALIGN_BOTTOM_RIGHT, -2, 0);
 }
 
 static void build_clock_big_digital(lv_obj_t *p) {
@@ -605,12 +596,7 @@ static void build_clock_big_digital(lv_obj_t *p) {
 
     s_apps_cue_lbl = lv_label_create(p);
     lv_obj_set_style_text_font(s_apps_cue_lbl, &font_sarasa_14, 0);
-    lv_obj_align(s_apps_cue_lbl, LV_ALIGN_BOTTOM_LEFT, 20, -16);
-
-    s_theme_lbl = lv_label_create(p);
-    lv_obj_set_style_text_font(s_theme_lbl, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(s_theme_lbl, ui_text_dim_color(), 0);
-    lv_obj_align(s_theme_lbl, LV_ALIGN_BOTTOM_RIGHT, -20, -16);
+    lv_obj_align(s_apps_cue_lbl, LV_ALIGN_BOTTOM_MID, 0, -16);
 }
 
 static void build_clock_analog(lv_obj_t *p) {
@@ -676,12 +662,7 @@ static void build_clock_analog(lv_obj_t *p) {
     s_date_lbl = lv_label_create(pill);
     lv_obj_set_style_text_font(s_date_lbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(s_date_lbl, ui_text_color(), 0);
-    lv_obj_align(s_date_lbl, LV_ALIGN_LEFT_MID, 4, 0);
-
-    s_theme_lbl = lv_label_create(pill);
-    lv_obj_set_style_text_font(s_theme_lbl, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(s_theme_lbl, accent, 0);
-    lv_obj_align(s_theme_lbl, LV_ALIGN_RIGHT_MID, -4, 0);
+    lv_obj_center(s_date_lbl);
 }
 
 static void build_clock_orbital(lv_obj_t *p) {
@@ -728,12 +709,7 @@ static void build_clock_orbital(lv_obj_t *p) {
     s_date_lbl = lv_label_create(pill);
     lv_obj_set_style_text_font(s_date_lbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(s_date_lbl, ui_text_body_color(), 0);
-    lv_obj_align(s_date_lbl, LV_ALIGN_LEFT_MID, 4, 0);
-
-    s_theme_lbl = lv_label_create(pill);
-    lv_obj_set_style_text_font(s_theme_lbl, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(s_theme_lbl, ui_accent_color(), 0);
-    lv_obj_align(s_theme_lbl, LV_ALIGN_RIGHT_MID, -4, 0);
+    lv_obj_center(s_date_lbl);
 }
 
 static void build_page0(lv_obj_t *p) {
@@ -957,7 +933,6 @@ void ui_home_exit(void) {
     s_sec_fill = NULL;
     s_glance_lbl = NULL;
     s_apps_cue_lbl = NULL;
-    s_theme_lbl = NULL;
     s_hand_hour = NULL;
     s_hand_min = NULL;
     s_hand_sec = NULL;
