@@ -6,6 +6,7 @@
 #include "i18n.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "time_fmt.h"
 #include "ui_app.h"
 #include <stdbool.h>
 
@@ -40,6 +41,9 @@ static const app_settings_t DEFAULT_SETTINGS = {
     .clock_theme = 0,
     .language = 0,
     .time_24h = 1,
+    .tz_offset_h = 0,
+    .dst_enabled = 0,
+    .ntp_auto = 1,
     .wifi_enabled = 0,
     .bt_enabled = 0,
 };
@@ -64,6 +68,9 @@ static void validate_settings(app_settings_t *cfg) {
     if (cfg->clock_theme >= APP_CLOCK_THEME_COUNT) cfg->clock_theme = 0;
     if (cfg->language >= APP_LANG_COUNT) cfg->language = 0;
     cfg->time_24h = cfg->time_24h ? 1U : 0U;
+    cfg->tz_offset_h = time_fmt_clamp_tz(cfg->tz_offset_h);
+    cfg->dst_enabled = cfg->dst_enabled ? 1U : 0U;
+    cfg->ntp_auto = cfg->ntp_auto ? 1U : 0U;
     cfg->wifi_enabled = cfg->wifi_enabled ? 1U : 0U;
     cfg->bt_enabled = cfg->bt_enabled ? 1U : 0U;
 }
@@ -74,6 +81,7 @@ static bool load_from_partition(const char *part_name, app_settings_t *cfg) {
         return false;
     }
     uint8_t val = 0;
+    int8_t i8val = 0;
     if (nvs_get_u8(h, "bl", &val) == ESP_OK) cfg->backlight_pct = val;
     if (nvs_get_u8(h, "vol", &val) == ESP_OK) cfg->volume_pct = val;
     if (nvs_get_u8(h, "accent", &val) == ESP_OK) cfg->accent_idx = val;
@@ -83,6 +91,9 @@ static bool load_from_partition(const char *part_name, app_settings_t *cfg) {
     if (nvs_get_u8(h, "clkthm", &val) == ESP_OK) cfg->clock_theme = val;
     if (nvs_get_u8(h, "lang", &val) == ESP_OK) cfg->language = val;
     if (nvs_get_u8(h, "t24h", &val) == ESP_OK) cfg->time_24h = val;
+    if (nvs_get_i8(h, "tz_h", &i8val) == ESP_OK) cfg->tz_offset_h = i8val;
+    if (nvs_get_u8(h, "dst_en", &val) == ESP_OK) cfg->dst_enabled = val;
+    if (nvs_get_u8(h, "ntp_auto", &val) == ESP_OK) cfg->ntp_auto = val;
     if (nvs_get_u8(h, "wifi_en", &val) == ESP_OK) cfg->wifi_enabled = val;
     if (nvs_get_u8(h, "bt_en", &val) == ESP_OK) cfg->bt_enabled = val;
     nvs_close(h);
@@ -190,6 +201,18 @@ void app_settings_set_time_24h(bool use_24h) {
     s_cfg.time_24h = use_24h ? 1U : 0U;
 }
 
+void app_settings_set_tz_offset(int8_t tz_offset_h) {
+    s_cfg.tz_offset_h = time_fmt_clamp_tz(tz_offset_h);
+}
+
+void app_settings_set_dst_enabled(bool enabled) {
+    s_cfg.dst_enabled = enabled ? 1U : 0U;
+}
+
+void app_settings_set_ntp_auto(bool enabled) {
+    s_cfg.ntp_auto = enabled ? 1U : 0U;
+}
+
 void app_settings_set_wifi_enabled(bool enabled) {
     s_cfg.wifi_enabled = enabled ? 1U : 0U;
 }
@@ -240,6 +263,9 @@ void app_settings_save(void) {
     nvs_set_u8(h, "clkthm", s_cfg.clock_theme);
     nvs_set_u8(h, "lang", s_cfg.language);
     nvs_set_u8(h, "t24h", s_cfg.time_24h);
+    nvs_set_i8(h, "tz_h", s_cfg.tz_offset_h);
+    nvs_set_u8(h, "dst_en", s_cfg.dst_enabled);
+    nvs_set_u8(h, "ntp_auto", s_cfg.ntp_auto);
     nvs_set_u8(h, "wifi_en", s_cfg.wifi_enabled);
     nvs_set_u8(h, "bt_en", s_cfg.bt_enabled);
     err = nvs_commit(h);

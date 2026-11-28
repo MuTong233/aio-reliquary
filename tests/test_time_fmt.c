@@ -58,6 +58,22 @@ int main(void) {
     time_fmt_parts(24, true, &norm_h, &norm_ampm);
     assert(norm_h == 0 && strcmp(norm_ampm, "") == 0);
 
-    printf("test_time_fmt: PASS (8 boundary cases + wrap normalization)\n");
+    assert(time_fmt_clamp_tz(-99) == -12 && time_fmt_clamp_tz(99) == 14);
+    assert(time_fmt_effective_utc_offset(8, false) == 8);
+    assert(time_fmt_effective_utc_offset(8, true) == 9);
+    time_fmt_posix_tz(8, false, buf, sizeof(buf));
+    assert(strcmp(buf, "UTC-8") == 0);
+    time_fmt_posix_tz(-5, false, buf, sizeof(buf));
+    assert(strcmp(buf, "UTC+5") == 0);
+    time_fmt_posix_tz(0, false, buf, sizeof(buf));
+    assert(strcmp(buf, "UTC0") == 0);
+    time_fmt_posix_tz(8, true, buf, sizeof(buf));
+    assert(strcmp(buf, "UTC-9") == 0);
+    time_fmt_utc_label(8, false, buf, sizeof(buf));
+    assert(strcmp(buf, "UTC+8") == 0);
+    time_fmt_utc_label(-5, true, buf, sizeof(buf));
+    assert(strcmp(buf, "UTC-5 +1h") == 0);
+
+    printf("test_time_fmt: PASS (8 boundary cases + wrap + POSIX TZ/DST)\n");
     return 0;
 }

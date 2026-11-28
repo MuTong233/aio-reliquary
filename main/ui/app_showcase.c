@@ -14,10 +14,10 @@
 
 static const char *TAG = "app_showcase";
 
-#define SHOWCASE_STRIP_ROWS    24
-#define SHOWCASE_STRIP_BYTES   (SHOWCASE_W * SHOWCASE_STRIP_ROWS * sizeof(uint16_t))
-#define SHOWCASE_ZOOM_STOPS    4
-#define SHOWCASE_HUD_HOLD_TICKS 60U /* ~4.0s at 66ms tick */
+#define SHOWCASE_STRIP_ROWS     24
+#define SHOWCASE_STRIP_BYTES    (SHOWCASE_W * SHOWCASE_STRIP_ROWS * sizeof(uint16_t))
+#define SHOWCASE_ZOOM_STOPS     4
+#define SHOWCASE_HUD_HOLD_TICKS 90U /* ~4.0s at 44ms tick */
 
 typedef enum {
     SC_OVERLAY_HUD = 0,
@@ -57,6 +57,8 @@ static const lv_image_dsc_t s_showcase_src = {
 
 static bool s_decoder_registered = false;
 static uint16_t *s_strip_pixels = NULL;
+static int32_t s_strip_rows = 0;
+static size_t s_strip_bytes = 0;
 static lv_draw_buf_t s_strip_buf;
 
 static uint8_t s_frame = 0U;
@@ -121,14 +123,18 @@ static lv_result_t sc_dec_get_area_cb(lv_image_decoder_t *decoder,
     if (y > full_area->y2) return LV_RESULT_INVALID;
 
     int32_t h = full_area->y2 - y + 1;
-    if (h > SHOWCASE_STRIP_ROWS) h = SHOWCASE_STRIP_ROWS;
+    if (h > s_strip_rows) h = s_strip_rows;
 
     const uint8_t next_frame = (uint8_t)((s_frame + 1U) % SHOWCASE_FRAME_COUNT);
-    const uint8_t blend_q5 = s_zooming ? 0U : (uint8_t)((s_subframe * 32U) / SHOWCASE_SUBFRAMES);
+    uint8_t blend_q5 = 0U;
+    if (!s_zooming && s_subframe > 0U) {
+        const uint32_t q = ((uint32_t)s_subframe * 32U + (SHOWCASE_SUBFRAMES / 2U)) / SHOWCASE_SUBFRAMES;
+        blend_q5 = (uint8_t)(q > 31U ? 31U : q);
+    }
     showcase_render_strip(s_frame, next_frame, blend_q5, s_zoom_q8, !s_zooming, y, h, s_strip_pixels);
     lv_draw_buf_init(&s_strip_buf, SHOWCASE_W, (uint32_t)h,
                      LV_COLOR_FORMAT_RGB565, SHOWCASE_W * 2U,
-                     s_strip_pixels, SHOWCASE_STRIP_BYTES);
+                     s_strip_pixels, (uint32_t)s_strip_bytes);
 
     decoded_area->x1 = 0;
     decoded_area->x2 = (int32_t)SHOWCASE_W - 1;
@@ -161,6 +167,8 @@ static void viewport_delete_cb(lv_event_t *e) {
     uint16_t *buf = (uint16_t *)lv_event_get_user_data(e);
     if (buf == s_strip_pixels) {
         s_strip_pixels = NULL;
+        s_strip_rows = 0;
+        s_strip_bytes = 0;
     }
     free(buf);
 }
@@ -327,12 +335,31 @@ static void start_zoom_to(int next_idx) {
 static void showcase_enter(lv_obj_t *viewport) {
     ensure_decoder_registered();
 
-    uint16_t *strip = malloc(SHOWCASE_STRIP_BYTES);
+    static const int32_t CANDIDATE_ROWS[] = { 16, 12, 8, 4 };
+    uint16_t *strip = NULL;
+    int32_t rows = 0;
+    size_t bytes = 0;
+    for (size_t i = 0; i < sizeof(CANDIDATE_ROWS) / sizeof(CANDIDATE_ROWS[0]); i++) {
+        const size_t try_bytes = (size_t)SHOWCASE_W * (size_t)CANDIDATE_ROWS[i] * sizeof(uint16_t);
+        strip = malloc(try_bytes);
+        if (strip) {
+            rows = CANDIDATE_ROWS[i];
+            bytes = try_bytes;
+            break;
+        }
+    }
     if (!strip) {
-        ESP_LOGE(TAG, "Failed to allocate %u B strip buffer", (unsigned)SHOWCASE_STRIP_BYTES);
+        ESP_LOGE(TAG, "Failed to allocate Showcase strip buffer");
+        lv_obj_t *err_lbl = lv_label_create(viewport);
+        lv_label_set_text(err_lbl, "Low RAM");
+        lv_obj_set_style_text_font(err_lbl, &font_sarasa_18, 0);
+        lv_obj_set_style_text_color(err_lbl, ui_red_color(), 0);
+        lv_obj_center(err_lbl);
         return;
     }
     s_strip_pixels = strip;
+    s_strip_rows = rows;
+    s_strip_bytes = bytes;
     lv_obj_add_event_cb(viewport, viewport_delete_cb, LV_EVENT_DELETE, strip);
 
     ui_shell_set_fullscreen(true);

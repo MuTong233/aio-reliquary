@@ -4,6 +4,7 @@
 #include "bsp_button.h"
 #include "bsp_display.h"
 #include "bsp_i2c.h"
+#include "bt_service.h"
 #include "esp_app_desc.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
@@ -11,8 +12,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "lvgl.h"
+#include "net_service.h"
 #include "pet_storage.h"
 #include "rtc_clock.h"
+#include "totp_store.h"
 #include "ui_app.h"
 #include <stdint.h>
 
@@ -86,6 +89,7 @@ void app_main(void) {
     app_settings_init();
     rtc_clock_init();
     pet_storage_init_and_load();
+    totp_store_init();
 
     esp_err_t i2c_err = bsp_i2c_init();
     if (i2c_err == ESP_OK) {
@@ -134,4 +138,7 @@ void app_main(void) {
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "battery_service_start failed: %s", esp_err_to_name(err));
     }
+
+    net_service_init();
+    bt_service_init();
 }

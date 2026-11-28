@@ -13,8 +13,8 @@ OUT_W = 240
 OUT_H = 320
 SSAA = 2
 FRAME_COUNT = 24
-SUBFRAMES = 4
-TICK_MS = 66
+SUBFRAMES = 6
+TICK_MS = 44
 FRAME_MS = SUBFRAMES * TICK_MS
 BG_RGB = (10, 14, 24)
 
@@ -61,11 +61,39 @@ def build_shared_palette(rgb_frames: list[Image.Image]) -> tuple[Image.Image, li
     return pal_img, pal565
 
 
+BAYER4 = (
+    (0, 8, 2, 10),
+    (12, 4, 14, 6),
+    (3, 11, 1, 9),
+    (15, 7, 13, 5),
+)
+BAYER_DELTA = [
+    [int(round(((v + 0.5) / 16.0 - 0.5) * 6.5)) for v in row]
+    for row in BAYER4
+]
+BAYER_RGB_TILE = tuple(
+    BAYER_DELTA[y & 3][x & 3]
+    for y in range(OUT_H)
+    for x in range(OUT_W)
+    for _ in range(3)
+)
+
+
+def apply_ordered_dither(rgb: Image.Image) -> Image.Image:
+    raw = rgb.tobytes()
+    out = bytearray(len(raw))
+    for i, (v, d) in enumerate(zip(raw, BAYER_RGB_TILE)):
+        nv = v + d
+        out[i] = 0 if nv < 0 else (255 if nv > 255 else nv)
+    return Image.frombytes("RGB", (OUT_W, OUT_H), bytes(out))
+
+
 def quantize_lod(rgb_frames: list[Image.Image]) -> tuple[list[int], list[tuple[bytes, Image.Image]]]:
     pal_img, pal565 = build_shared_palette(rgb_frames)
     out: list[tuple[bytes, Image.Image]] = []
     for rgb in rgb_frames:
-        q = rgb.quantize(palette=pal_img, dither=Image.Dither.FLOYDSTEINBERG)
+        dithered = apply_ordered_dither(rgb)
+        q = dithered.quantize(palette=pal_img, dither=Image.Dither.NONE)
         pixels = bytes(q.get_flattened_data())
         assert len(pixels) == OUT_W * OUT_H
         out.append((pixels, q.convert("RGB")))

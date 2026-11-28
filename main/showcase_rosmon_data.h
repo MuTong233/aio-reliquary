@@ -5,8 +5,8 @@
 #define SHOWCASE_W             240U
 #define SHOWCASE_H             320U
 #define SHOWCASE_FRAME_COUNT   24U
-#define SHOWCASE_SUBFRAMES     4U
-#define SHOWCASE_TICK_MS       66U
+#define SHOWCASE_SUBFRAMES     6U
+#define SHOWCASE_TICK_MS       44U
 #define SHOWCASE_FRAME_MS      264U
 #define SHOWCASE_LOD0_ANCHOR_X 106
 #define SHOWCASE_LOD0_ANCHOR_Y 170

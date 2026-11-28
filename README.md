@@ -1,3 +1,7 @@
+<p align="right">
+  <strong>English</strong> · <a href="README.zh_CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
+</p>
+
 # aio-reliquary
 
 Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Passport** hardware platform using **ESP-IDF v6.1.1** and **LVGL 9.6.0**.
@@ -22,11 +26,11 @@ Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Pa
   - **Countdown** (`app_countdown.c`): Preset focus timer (`1m–25m`) with arc ring and ES8311 alarm chime.
   - **Dice** (`app_dice.c`): Visual d6 pip die + multi-die polyhedral roller (`d4`–`d100`, `1–4` dice) with roll animation and history.
   - **Pong** (`app_pong.c`): Low-latency arcade Pong vs CPU (`UP`/`DOWN` hold paddle control, first to 7).
-  - **TOTP 2FA** (`app_totp.c`): RFC 6238 SHA-1 6-digit authenticator demo with 30 s countdown bar.
-  - **Pets** (`app_pets.c`): Stage 4 **Rosmontis (`391_rosmon`)** virtual deskpet featuring 62 pre-rendered Spine 3.8 chibi sprite frames (`Relax`, `Interact`, `Move`, `Sit`, `Sleep`), hunger/thirst/mood/energy/trust gameplay, NVS persistence, and localized PRTS Wiki voice lines.
-  - **Showcase** (`app_showcase.c`): Full-screen `240×320` 2× SSAA Dual-LOD live dynamic illustration of Rosmontis (`2025#sale#4` — *Weightless Dream*) with ~15 FPS temporal sub-frame interpolation, streaming bilinear zoom (`Full` / `Mid` / `Focus` / `Close`), multi-dialog PRTS dossier cards (`1/2` & `2/2`), and July 6 birthday notice.
+  - **TOTP 2FA** (`app_totp.c`, `totp_store.c`): RFC 6238 SHA-1 6/8-digit authenticator backed by persistent `user_nvs` secret storage (with Base32 support for BLE provisioning) and 30 s countdown bar.
+  - **Pets** (`app_pets.c`): Stage 4 **Rosmontis (`391_rosmon`)** virtual deskpet featuring 62 pre-rendered Spine 3.8 chibi sprite frames (`Relax`, `Interact`, `Move`, `Sit`, `Sleep`), hunger/thirst/mood/energy/trust gameplay, NVS persistence, localized PRTS Wiki voice lines, and BLE Pet Beacon advertising.
+  - **Showcase** (`app_showcase.c`): Full-screen `240×320` 2× SSAA Dual-LOD live dynamic illustration of Rosmontis (`2025#sale#4` — *Weightless Dream*) with stationary Bayer texture smoothing, `~22.7 FPS` temporal sub-frame interpolation, streaming bilinear zoom (`Full` / `Mid` / `Focus` / `Close`), multi-dialog PRTS dossier cards (`1/2` & `2/2`), and July 6 birthday notice.
   - **System** (`app_system.c`): 4 scrollable telemetry & diagnostic cards (Perf & Memory, CW2017 Battery, Live GPIO0 Button ADC Monitor, and Render Benchmark).
-  - **Settings** (`app_settings.c`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, Auto-Dim, Network (Wi-Fi/BT placeholder), About (Firmware `v0.4.6`, Chip/SN/MAC, Storage/DRAM), and Reset Defaults.
+  - **Settings & Host BLE** (`app_settings.c`, `net_service.c`, `bt_service.c`, `host/`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, UTC+/- Timezone, Daylight (`+1h`), Auto/Manual NTP calibration, Wi-Fi STA + NimBLE BLE 5.0 coexistence with SN HMAC-SHA256 authentication (plus `host/reliquary_bt.py` CLI & `host/reliquary_web_bt.html` Web Bluetooth companion), Auto-Dim, extended non-clipping About cards (`v0.5.0`), and Reset Defaults.
 
 ## Controls
 
@@ -35,7 +39,7 @@ The hardware provides three ADC-ladder buttons (`UP`, `DOWN`, `OK`):
 | View | `UP` / `DOWN` | `OK` Click | `OK` Double-Click | `OK` Long Press (500 ms) |
 | --- | --- | --- | --- | --- |
 | Home Screen | Scroll between 4 Home subpages | Open App Menu | Jump to Clockface (Page 1) | — |
-| App Menu | Scroll through 6 apps | Launch selected app | — | Return to Home Screen |
+| App Menu | Scroll through 13 apps | Launch selected app | — | Return to Home Screen |
 | Apps | App navigation / value edit | Primary action / confirm | Secondary action (where supported) | Return to App Menu |
 
 ## Hardware Summary
@@ -92,17 +96,34 @@ aio-reliquary/
 ├── components/
 │   ├── bsp/                  # Reusable board support drivers (display, LVGL, audio, ADC keys, I2C, battery)
 │   └── lvgl/                 # Symlink to LVGL 9.6.0
+├── host/
+│   ├── README.md             # Companion BLE CLI & Web Bluetooth documentation
+│   ├── reliquary_bt.py       # Interactive Rich CLI & JSON automation tool over BLE 5.0
+│   ├── reliquary_web_bt.html # Zero-install Chrome/Edge Web Bluetooth companion UI
+│   └── requirements.txt      # Host Python dependencies (bleak, rich)
 ├── main/
 │   ├── main.c                # App initialization & button/tick timers
-│   ├── app_settings.[ch]     # 128 KB user_nvs settings & accent themes
+│   ├── app_settings.[ch]     # 128 KB user_nvs settings, timezone/DST & accent themes
 │   ├── rtc_clock.[ch]        # Internal RTC clock & user_nvs persistence
 │   ├── time_fmt.[ch]         # Pure-C 12h/24h time formatting helpers
+│   ├── totp_core.[ch]        # Pure-C RFC 6238 TOTP & Base32 helpers
+│   ├── totp_store.[ch]       # Persistent user_nvs TOTP secret storage
+│   ├── bt_proto.[ch]         # Pure-C framed BLE packet codec & HMAC-SHA256 auth
+│   ├── bt_service.[ch]       # NimBLE GATT server & Pet Beacon advertising
+│   ├── net_service.[ch]      # Wi-Fi STA & NTP time calibration service
 │   ├── battery_service.[ch]  # Background CW2017 polling task
 │   ├── sys_stats.[ch]        # FreeRTOS CPU/heap/DMA/uptime sampler
+│   ├── midi_*.[ch]           # Chiptune MIDI parser & synthesizer
+│   ├── pet_*.[ch]            # Rosmontis deskpet state machine & sprite frames
+│   ├── showcase_*.[ch]       # Dual-LOD dynamic Showcase asset & renderer
 │   ├── fonts/                # Sarasa UI SC rasterized C fonts (14/18/28/48/64)
 │   └── ui/                   # Shell, Home pages, App Menu, and 13 applications
+├── tests/
+│   ├── test_*.c              # Pure-C host unit tests (TOTP, time, MIDI, Pet, Showcase, BLE proto)
+│   └── test_host_bt.py       # Host Python BLE CLI & protocol unit tests
 └── tools/
     ├── build.sh              # Build, merge, verify, and optional NVS backup import
     ├── import_backup_nvs.py  # Extracts NVS/PHY from vendor *-full-flash.bin dumps
-    └── gen_font.py           # TrueType -> LVGL 9.6 4bpp font generator
+    ├── gen_font.py           # TrueType -> LVGL 9.6 4bpp font generator
+    └── pack_showcase_rosmon.py # Showcase asset packer
 ```

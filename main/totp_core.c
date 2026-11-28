@@ -1,4 +1,5 @@
 #include "totp_core.h"
+#include <stdbool.h>
 #include <string.h>
 
 static inline uint32_t rotl32(uint32_t x, uint32_t n) {
@@ -178,4 +179,48 @@ uint32_t totp_generate(const uint8_t *key, size_t key_len,
         mod *= 10U;
     }
     return bin_code % mod;
+}
+
+int totp_base32_decode(const char *in, uint8_t *out, size_t max_out) {
+    if (!in || !out || max_out == 0U) return -1;
+
+    uint32_t buffer = 0U;
+    int bits_left = 0;
+    size_t count = 0U;
+    bool seen_pad = false;
+
+    for (const char *p = in; *p != '\0'; p++) {
+        const char ch = *p;
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '-') {
+            continue;
+        }
+        if (ch == '=') {
+            seen_pad = true;
+            continue;
+        }
+        if (seen_pad) {
+            return -1;
+        }
+
+        uint32_t val;
+        if (ch >= 'A' && ch <= 'Z') {
+            val = (uint32_t)(ch - 'A');
+        } else if (ch >= 'a' && ch <= 'z') {
+            val = (uint32_t)(ch - 'a');
+        } else if (ch >= '2' && ch <= '7') {
+            val = (uint32_t)(ch - '2') + 26U;
+        } else {
+            return -1;
+        }
+
+        buffer = (buffer << 5) | val;
+        bits_left += 5;
+        if (bits_left >= 8) {
+            if (count >= max_out) return -1;
+            bits_left -= 8;
+            out[count++] = (uint8_t)((buffer >> bits_left) & 0xFFU);
+        }
+    }
+
+    return (count > 0U) ? (int)count : -1;
 }

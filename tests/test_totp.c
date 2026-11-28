@@ -32,6 +32,14 @@ int main(void) {
         assert(code6 == (vectors[i].expected_8d % 1000000U));
     }
 
-    printf("test_totp: PASS (6 RFC 6238 vectors + 6-digit truncation)\n");
+    uint8_t dec[40];
+    assert(totp_base32_decode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", dec, sizeof(dec)) == 20);
+    assert(memcmp(dec, "12345678901234567890", 20U) == 0);
+    assert(totp_base32_decode("jbsw y3dp-ehpk3pxp====", dec, sizeof(dec)) == 10);
+    assert(memcmp(dec, "\x48\x65\x6C\x6C\x6F\x21\xDE\xAD\xBE\xEF", 10U) == 0);
+    assert(totp_base32_decode("INVALID*KEY", dec, sizeof(dec)) == -1);
+    assert(totp_base32_decode("", dec, sizeof(dec)) == -1);
+
+    printf("test_totp: PASS (6 RFC 6238 vectors + 6-digit truncation + Base32)\n");
     return 0;
 }

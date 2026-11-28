@@ -5,6 +5,7 @@
 #include "bsp_display.h"
 #include "esp_log.h"
 #include "i18n.h"
+#include "net_service.h"
 #include "pet_storage.h"
 #include "rtc_clock.h"
 #include "time_fmt.h"
@@ -182,7 +183,17 @@ static void switch_view(ui_mode_t new_mode, int app_idx, int slide_dir) {
 
     if (s_active_view) {
         lv_anim_delete(s_active_view, anim_x_cb);
-        if (slide_dir == 0) {
+        bool keep_outgoing = (slide_dir != 0);
+#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
+        if (keep_outgoing) {
+            lv_mem_monitor_t mon;
+            lv_mem_monitor(&mon);
+            if (mon.free_size < 32768U) {
+                keep_outgoing = false;
+            }
+        }
+#endif
+        if (!keep_outgoing) {
             lv_obj_delete(s_active_view);
             s_active_view = NULL;
         } else {
@@ -576,6 +587,7 @@ void ui_shell_tick_1s(void) {
 
     rtc_clock_tick_1s();
     pet_storage_tick_1s();
+    net_service_poll_1s();
     refresh_status_bar();
 
     if (s_mode == UI_MODE_HOME) {

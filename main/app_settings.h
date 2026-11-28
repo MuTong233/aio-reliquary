@@ -19,8 +19,11 @@ typedef struct {
     uint8_t clock_theme;     // 0=Minimal, 1=Big Digital, 2=Analog, 3=Orbital
     uint8_t language;        // 0=EN (default), 1=ZH_CN, 2=JA
     uint8_t time_24h;        // 1=24h (default), 0=12h
-    uint8_t wifi_enabled;    // 0=Off (default), 1=Placeholder stub enabled
-    uint8_t bt_enabled;      // 0=Off (default), 1=Placeholder stub enabled
+    int8_t tz_offset_h;      // -12..+14 whole hours from UTC, default 0
+    uint8_t dst_enabled;     // 0=Off (default), 1=+1h Daylight Saving
+    uint8_t ntp_auto;        // 1=Auto NTP on Wi-Fi connect (default), 0=Manual
+    uint8_t wifi_enabled;    // 0=Off (default), 1=Enabled
+    uint8_t bt_enabled;      // 0=Off (default), 1=Enabled
 } app_settings_t;
 
 #define APP_ACCENT_COUNT      4U
@@ -40,6 +43,9 @@ void app_settings_set_dark_mode(bool dark);
 void app_settings_set_clock_theme(uint8_t idx);
 void app_settings_set_language(uint8_t lang);
 void app_settings_set_time_24h(bool use_24h);
+void app_settings_set_tz_offset(int8_t tz_offset_h);
+void app_settings_set_dst_enabled(bool enabled);
+void app_settings_set_ntp_auto(bool enabled);
 void app_settings_set_wifi_enabled(bool enabled);
 void app_settings_set_bt_enabled(bool enabled);
 

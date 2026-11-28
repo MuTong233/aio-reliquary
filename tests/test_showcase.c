@@ -67,6 +67,23 @@ static void test_strip_rendering(void) {
            (unsigned)SHOWCASE_FRAME_COUNT);
 }
 
+static void test_smoothness_constants(void) {
+    assert(SHOWCASE_FRAME_COUNT == 24U);
+    assert(SHOWCASE_SUBFRAMES == 6U);
+    assert(SHOWCASE_TICK_MS == 44U);
+    /* Verify interior fast path on MID (370) and CLOSE (690) zooms */
+    uint16_t s1[SHOWCASE_W * 24U], s2[SHOWCASE_W * 24U];
+    showcase_render_strip(0, 1, 16, SHOWCASE_ZOOM_MID_Q8, true, 120, 24, s1);
+    showcase_render_strip(0, 1, 0, SHOWCASE_ZOOM_CLOSE_Q8, false, 120, 24, s2);
+    uint32_t non_same = 0U;
+    for (size_t i = 0; i < SHOWCASE_W * 24U; i++) {
+        if (s1[i] != s2[i]) non_same++;
+    }
+    assert(non_same > 500U);
+    printf("  smoothness_constants: PASS (%u subframes @ %ums = ~22.7 FPS)\n",
+           (unsigned)SHOWCASE_SUBFRAMES, (unsigned)SHOWCASE_TICK_MS);
+}
+
 static void test_birthday_countdown(void) {
     assert(showcase_days_until_birthday(2026, 7, 6) == 0);
     assert(showcase_days_until_birthday(2026, 7, 5) == 1);
@@ -79,6 +96,7 @@ static void test_birthday_countdown(void) {
 int main(void) {
     printf("test_showcase:\n");
     test_strip_rendering();
+    test_smoothness_constants();
     test_birthday_countdown();
     printf("test_showcase: PASS\n");
     return 0;

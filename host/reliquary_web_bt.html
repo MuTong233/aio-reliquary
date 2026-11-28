@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>aio-reliquary · Web Bluetooth Companion</title>
+<style>
+  :root { --bg:#090c12; --card:#131a28; --bd:#24324a; --fg:#f8fafc; --sub:#94a3b8; --acc:#5eead4; --err:#f87171; }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--fg); max-width:860px; margin-inline:auto; }
+  h1 { margin:0 0 6px; font-size:22px; color:var(--acc); }
+  .sub { color:var(--sub); font-size:13px; margin-bottom:20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; }
+  .card h2 { margin:0 0 10px; font-size:15px; color:var(--acc); }
+  label { display:block; font-size:12px; color:var(--sub); margin:8px 0 4px; }
+  input, select { width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--bd); background:#0b101b; color:var(--fg); }
+  button { margin-top:10px; padding:8px 14px; border-radius:8px; border:1px solid var(--acc); background:#163336; color:var(--acc); cursor:pointer; font-weight:600; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  pre { background:#0b101b; border:1px solid var(--bd); border-radius:8px; padding:10px; font-size:12px; max-height:180px; overflow:auto; color:#cbd5e1; }
+</style>
+</head>
+<body>
+<h1>aio-reliquary · Web Bluetooth Companion</h1>
+<div class="sub">Requires Chrome or Edge with Web Bluetooth. Authenticates via hardware SN (Settings → About / Network).</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>1. Connect & Authenticate</h2>
+    <label>Hardware Serial Number (SN)</label>
+    <input id="sn" placeholder="AR-4C11AE325104" autocomplete="off">
+    <div class="row">
+      <button id="btnConnect">Connect BLE</button>
+      <button id="btnStatus" disabled>Refresh Status</button>
+      <button id="btnPet" disabled>Greet Rosmontis</button>
+    </div>
+    <pre id="statusBox">Disconnected</pre>
+  </div>
+
+  <div class="card">
+    <h2>2. Wi-Fi Provisioning</h2>
+    <label>SSID</label>
+    <input id="ssid" placeholder="MyWiFi">
+    <label>Password</label>
+    <input id="pass" type="password" placeholder="Optional for open network">
+    <div class="row">
+      <button id="btnWifi" disabled>Send Wi-Fi & Connect</button>
+      <button id="btnWifiClear" disabled>Clear Wi-Fi</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. Timezone, DST & Clock</h2>
+    <label>UTC Offset (-12 .. +14)</label>
+    <input id="tz" type="number" min="-12" max="14" value="8">
+    <label><input id="dst" type="checkbox" style="width:auto"> Enable +1h Daylight Saving (DST)</label>
+    <label><input id="ntp" type="checkbox" checked style="width:auto"> Trigger NTP sync if Wi-Fi online</label>
+    <button id="btnTime" disabled>Sync Host Time & Zone</button>
+  </div>
+
+  <div class="card">
+    <h2>4. TOTP 2FA Vault (user_nvs)</h2>
+    <label>Issuer</label>
+    <input id="tIssuer" placeholder="GitHub">
+    <label>Account</label>
+    <input id="tAcct" placeholder="user@example.com">
+    <label>Base32 Secret</label>
+    <input id="tSecret" placeholder="JBSWY3DPEHPK3PXP">
+    <div class="row">
+      <button id="btnTotpAdd" disabled>Save to Device</button>
+      <button id="btnTotpList" disabled>List</button>
+    </div>
+    <pre id="totpBox">--</pre>
+  </div>
+</div>
+
+<label style="margin-top:16px">Log</label>
+<pre id="log"></pre>
+
+<script>
+const SVC_UUID = "72656c69-7175-6172-7900-000100000001";
+const CHR_INFO = "72656c69-7175-6172-7900-000100000002";
+const CHR_CHAL = "72656c69-7175-6172-7900-000100000003";
+const CHR_CMD  = "72656c69-7175-6172-7900-000100000004";
+const CHR_RESP = "72656c69-7175-6172-7900-000100000005";
+
+let chars = null, pendingResolve = null;
+const enc = new TextEncoder(), dec = new TextDecoder();
+const log = (m) => { const el = document.getElementById("log"); el.textContent = m + "\n" + el.textContent; };
+
+function setAuthedUI(ok) {
+  for (const id of ["btnStatus","btnPet","btnWifi","btnWifiClear","btnTime","btnTotpAdd","btnTotpList"]) {
+    document.getElementById(id).disabled = !ok;
+  }
+}
+
+async function sendCmd(bytes) {
+  const p = new Promise((res, rej) => {
+    const t = setTimeout(() => { pendingResolve = null; rej(new Error("BLE timeout")); }, 5000);
+    pendingResolve = (val) => { clearTimeout(t); res(val); };
+  });
+  await chars.cmd.writeValueWithResponse(bytes);
+  const resp = await p;
+  if (resp.length < 2 || resp[1] !== 0) throw new Error(`Cmd 0x${resp[0]?.toString(16)} failed status=${resp[1]}`);
+  return resp.slice(2);
+}
+
+function base32ToBytes(str) {
+  const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const clean = str.toUpperCase().replace(/[\s=-]/g, "");
+  let buf = 0, bits = 0, out = [];
+  for (const c of clean) {
+    const v = alpha.indexOf(c);
+    if (v < 0) throw new Error("Invalid Base32 char: " + c);
+    buf = (buf << 5) | v; bits += 5;
+    if (bits >= 8) { bits -= 8; out.push((buf >> bits) & 0xff); }
+  }
+  return new Uint8Array(out);
+}
+
+document.getElementById("btnConnect").onclick = async () => {
+  try {
+    const sn = document.getElementById("sn").value.trim();
+    if (!sn) throw new Error("Enter hardware SN first");
+    const dev = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: "Reliq-" }],
+      optionalServices: [SVC_UUID],
+    });
+    const server = await dev.gatt.connect();
+    const svc = await server.getPrimaryService(SVC_UUID);
+    chars = {
+      info: await svc.getCharacteristic(CHR_INFO),
+      chal: await svc.getCharacteristic(CHR_CHAL),
+      cmd:  await svc.getCharacteristic(CHR_CMD),
+      resp: await svc.getCharacteristic(CHR_RESP),
+    };
+    await chars.resp.startNotifications();
+    chars.resp.addEventListener("characteristicvaluechanged", (e) => {
+      if (pendingResolve) { const fn = pendingResolve; pendingResolve = null; fn(new Uint8Array(e.target.value.buffer)); }
+    });
+    const info = dec.decode(await chars.info.readValue());
+    log("Connected " + dev.name + " " + info);
+    const nonce = new Uint8Array((await chars.chal.readValue()).buffer);
+    const key = await crypto.subtle.importKey("raw", enc.encode(sn), { name:"HMAC", hash:"SHA-256" }, false, ["sign"]);
+    const msg = new Uint8Array(13 + nonce.length);
+    msg.set(enc.encode("RELIQ-AUTH-V1"), 0); msg.set(nonce, 13);
+    const tag = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg));
+    const pkt = new Uint8Array(1 + tag.length); pkt[0] = 0x01; pkt.set(tag, 1);
+    await sendCmd(pkt);
+    setAuthedUI(true);
+    log("Authenticated with SN.");
+    document.getElementById("btnStatus").click();
+  } catch (e) { log("Error: " + e.message); setAuthedUI(false); }
+};
+
+document.getElementById("btnStatus").onclick = async () => {
+  try {
+    const pl = await sendCmd(new Uint8Array([0x03]));
+    const dv = new DataView(pl.buffer, pl.byteOffset, pl.byteLength);
+    const wifiMap = ["OFF","IDLE","CONNECTING","CONNECTED","FAILED"];
+    const ssid = dec.decode(pl.slice(27, 27 + pl[26]));
+    const txt = `Wi-Fi: ${wifiMap[pl[1]]} (${ssid || "unset"}) IP ${pl[3]}.${pl[4]}.${pl[5]}.${pl[6]}\n` +
+      `TZ: UTC${dv.getInt8(8)>=0?"+":""}${dv.getInt8(8)} DST:${pl[9]?"+1h":"Off"} NTP:${pl[7]?"Synced":"No"}\n` +
+      `Battery: ${pl[10]===255?"--":pl[10]}% (${dv.getUint16(11,true)} mV) · Heap: ${dv.getUint16(13,true)} KB\n` +
+      `TOTP slots: ${pl[15]} · Rosmontis Mood:${pl[17]} Trust:${pl[16]}`;
+    document.getElementById("statusBox").textContent = txt;
+  } catch (e) { log("Status error: " + e.message); }
+};
+
+document.getElementById("btnPet").onclick = async () => {
+  try {
+    const pl = await sendCmd(new Uint8Array([0x08, 0x01]));
+    log(`Rosmontis patted! H=${pl[1]} W=${pl[2]} M=${pl[3]} E=${pl[4]} T=${pl[5]}`);
+  } catch (e) { log("Pet error: " + e.message); }
+};
+
+document.getElementById("btnWifi").onclick = async () => {
+  try {
+    const s = enc.encode(document.getElementById("ssid").value), p = enc.encode(document.getElementById("pass").value);
+    const pkt = new Uint8Array(4 + s.length + p.length);
+    pkt[0]=0x02; pkt[1]=s.length; pkt.set(s,2); pkt[2+s.length]=p.length; pkt.set(p,3+s.length); pkt[3+s.length+p.length]=0x03;
+    await sendCmd(pkt);
+    log("Wi-Fi credentials sent.");
+  } catch (e) { log("Wi-Fi error: " + e.message); }
+};
+
+document.getElementById("btnWifiClear").onclick = async () => {
+  try { await sendCmd(new Uint8Array([0x09])); log("Wi-Fi cleared."); } catch (e) { log(e.message); }
+};
+
+document.getElementById("btnTime").onclick = async () => {
+  try {
+    const buf = new ArrayBuffer(12); const dv = new DataView(buf);
+    dv.setUint8(0, 0x04);
+    dv.setBigInt64(1, BigInt(Math.floor(Date.now() / 1000)), true);
+    dv.setInt8(9, parseInt(document.getElementById("tz").value, 10) || 0);
+    dv.setUint8(10, document.getElementById("dst").checked ? 1 : 0);
+    dv.setUint8(11, 0x03 | (document.getElementById("ntp").checked ? 0x04 : 0));
+    await sendCmd(new Uint8Array(buf));
+    log("Time & timezone calibrated.");
+  } catch (e) { log("Time error: " + e.message); }
+};
+
+document.getElementById("btnTotpAdd").onclick = async () => {
+  try {
+    const iss = enc.encode(document.getElementById("tIssuer").value).slice(0,23);
+    const acc = enc.encode(document.getElementById("tAcct").value).slice(0,31);
+    const sec = base32ToBytes(document.getElementById("tSecret").value);
+    const pkt = new Uint8Array(7 + iss.length + acc.length + sec.length);
+    let q = 0; pkt[q++]=0x05;
+    pkt[q++]=iss.length; pkt.set(iss,q); q+=iss.length;
+    pkt[q++]=acc.length; pkt.set(acc,q); q+=acc.length;
+    pkt[q++]=sec.length; pkt.set(sec,q); q+=sec.length;
+    pkt[q++]=6; pkt[q++]=30; pkt[q++]=0;
+    await sendCmd(pkt);
+    log("TOTP saved to user_nvs.");
+    document.getElementById("btnTotpList").click();
+  } catch (e) { log("TOTP add error: " + e.message); }
+};
+
+document.getElementById("btnTotpList").onclick = async () => {
+  try {
+    const pl = await sendCmd(new Uint8Array([0x06]));
+    const cnt = pl[0]; let p = 1, lines = [];
+    for (let i=0; i<cnt && p<pl.length; i++) {
+      const il=pl[p++]; const iss=dec.decode(pl.slice(p,p+il)); p+=il;
+      const al=pl[p++]; const acc=dec.decode(pl.slice(p,p+al)); p+=al;
+      lines.push(`[${i}] ${iss} (${acc})`);
+    }
+    document.getElementById("totpBox").textContent = lines.join("\n") || "(empty)";
+  } catch (e) { log("TOTP list error: " + e.message); }
+};
+</script>
+</body>
+</html>

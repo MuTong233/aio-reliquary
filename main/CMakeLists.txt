@@ -7,6 +7,10 @@ idf_component_register(
          "sys_stats.c"
          "time_fmt.c"
          "totp_core.c"
+         "totp_store.c"
+         "bt_proto.c"
+         "net_service.c"
+         "bt_service.c"
          "midi_piano_bank.c"
          "midi_tracks.c"
          "midi_synth.c"
@@ -39,5 +43,5 @@ idf_component_register(
          "fonts/font_sarasa_64.c"
     INCLUDE_DIRS "." "fonts" "ui"
     REQUIRES bsp lvgl
-    PRIV_REQUIRES esp_app_format esp_hw_support esp_partition esp_system esp_timer freertos log nvs_flash spi_flash
+    PRIV_REQUIRES bt esp_app_format esp_coex esp_event esp_hw_support esp_netif esp_partition esp_system esp_timer esp_wifi freertos log lwip nvs_flash spi_flash
 )

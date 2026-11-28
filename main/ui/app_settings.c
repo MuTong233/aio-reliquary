@@ -1,6 +1,8 @@
 #include "ui_app.h"
 #include "ui_theme.h"
 #include "app_settings.h"
+#include "bt_proto.h"
+#include "bt_service.h"
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
@@ -8,6 +10,7 @@
 #include "esp_mac.h"
 #include "esp_system.h"
 #include "i18n.h"
+#include "net_service.h"
 #include "nvs.h"
 #include "rtc_clock.h"
 #include "time_fmt.h"
@@ -33,6 +36,9 @@ typedef enum {
     SET_SYSMON,
     SET_TIME,
     SET_DATE,
+    SET_TIMEZONE,
+    SET_DST,
+    SET_NTP_SYNC,
     SET_AUTODIM,
     SET_NETWORK,
     SET_ABOUT,
@@ -43,6 +49,9 @@ typedef enum {
 typedef enum {
     NET_WIFI = 0,
     NET_SSID,
+    NET_IP,
+    NET_NTP_AUTO,
+    NET_NTP_NOW,
     NET_BT,
     NET_BT_NAME,
     NET_NOTICE,
@@ -58,6 +67,7 @@ typedef enum {
     EDIT_DATE_Y,
     EDIT_DATE_M,
     EDIT_DATE_D,
+    EDIT_TZ,
     EDIT_RESET_CONFIRM,
 } edit_state_t;
 
@@ -67,7 +77,7 @@ typedef enum {
 #define PAD_BOT          12
 #define RAIL_H           180
 #define THUMB_H          28
-#define ABOUT_CARD_COUNT 3
+#define ABOUT_CARD_COUNT 4
 
 static settings_subview_t s_subview = SUB_MAIN;
 static int s_selected = 0;
@@ -211,6 +221,36 @@ static const char *autodim_label(uint8_t idx) {
     return secs[idx < 4U ? idx : 0U];
 }
 
+static const char *wifi_state_label(net_wifi_state_t st) {
+    switch (st) {
+    case NET_WIFI_OFF:        return i18n_str(STR_SYSMON_OFF);
+    case NET_WIFI_IDLE:       return i18n_str(STR_NET_ON);
+    case NET_WIFI_CONNECTING: return i18n_str(STR_NET_CONNECTING);
+    case NET_WIFI_CONNECTED:  return i18n_str(STR_NET_CONNECTED);
+    default:                  return i18n_str(STR_NET_FAILED);
+    }
+}
+
+static const char *ntp_state_label(net_ntp_state_t st, bool is_action) {
+    switch (st) {
+    case NET_NTP_SYNCING: return i18n_str(STR_NET_SYNCING);
+    case NET_NTP_SYNCED:  return i18n_str(STR_NET_SYNCED);
+    case NET_NTP_FAILED:  return i18n_str(STR_NET_FAILED);
+    case NET_NTP_NO_WIFI: return i18n_str(STR_NET_NO_WIFI);
+    default:              return i18n_str(is_action ? STR_NET_SYNC_BTN : STR_HOME_READY);
+    }
+}
+
+static const char *bt_state_label(bt_conn_state_t st) {
+    switch (st) {
+    case BT_STATE_OFF:         return i18n_str(STR_SYSMON_OFF);
+    case BT_STATE_ADVERTISING: return i18n_str(STR_NET_BT_ADV);
+    case BT_STATE_CONNECTED:   return i18n_str(STR_NET_BT_CONN);
+    case BT_STATE_AUTHED:      return i18n_str(STR_NET_BT_AUTH);
+    default:                   return i18n_str(STR_SYSMON_OFF);
+    }
+}
+
 static void clear_view_objs(void) {
     if (s_thumb) {
         lv_anim_delete(s_thumb, anim_y_cb);
@@ -241,6 +281,11 @@ static void refresh_main_values(void) {
     const bool use_24h = (cfg->time_24h != 0U);
     struct tm t;
     rtc_clock_get(&t);
+
+    net_status_t net = {0};
+    net_service_get_status(&net);
+    bt_status_t bt = {0};
+    bt_service_get_status(&bt);
 
     if (s_vals[SET_BACKLIGHT]) {
         lv_label_set_text_fmt(s_vals[SET_BACKLIGHT], "%s%u%%%s",
@@ -308,14 +353,39 @@ static void refresh_main_values(void) {
                                   t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
         }
     }
+    if (s_vals[SET_TIMEZONE]) {
+        char tzbuf[20];
+        time_fmt_utc_label(cfg->tz_offset_h, false, tzbuf, sizeof(tzbuf));
+        if (s_edit == EDIT_TZ) {
+            lv_label_set_text_fmt(s_vals[SET_TIMEZONE], "[%s]", tzbuf);
+        } else {
+            lv_label_set_text(s_vals[SET_TIMEZONE], tzbuf);
+        }
+    }
+    if (s_vals[SET_DST]) {
+        lv_label_set_text(s_vals[SET_DST],
+                          cfg->dst_enabled ? i18n_str(STR_DST_PLUS1) : i18n_str(STR_SYSMON_OFF));
+    }
+    if (s_vals[SET_NTP_SYNC]) {
+        lv_label_set_text(s_vals[SET_NTP_SYNC], ntp_state_label(net.ntp_state, true));
+    }
     if (s_vals[SET_AUTODIM]) {
         lv_label_set_text(s_vals[SET_AUTODIM], autodim_label(cfg->auto_dim_idx));
     }
     if (s_vals[SET_NETWORK]) {
-        lv_label_set_text(s_vals[SET_NETWORK],
-                          (cfg->wifi_enabled || cfg->bt_enabled)
-                              ? i18n_str(STR_NET_STUB)
-                              : i18n_str(STR_SYSMON_OFF));
+        const bool w = (net.wifi_state != NET_WIFI_OFF);
+        const bool b = (bt.state != BT_STATE_OFF);
+        if (w && b) {
+            lv_label_set_text(s_vals[SET_NETWORK], "Wi-Fi+BT");
+        } else if (net.wifi_state == NET_WIFI_CONNECTED) {
+            lv_label_set_text(s_vals[SET_NETWORK], i18n_str(STR_NET_CONNECTED));
+        } else if (w) {
+            lv_label_set_text(s_vals[SET_NETWORK], "Wi-Fi");
+        } else if (b) {
+            lv_label_set_text(s_vals[SET_NETWORK], "BLE");
+        } else {
+            lv_label_set_text(s_vals[SET_NETWORK], i18n_str(STR_SYSMON_OFF));
+        }
     }
     if (s_vals[SET_ABOUT]) {
         const esp_app_desc_t *desc = esp_app_get_description();
@@ -382,6 +452,9 @@ static void build_main_view(void) {
         STR_SET_SYSMON,
         STR_SET_TIME,
         STR_SET_DATE,
+        STR_SET_TIMEZONE,
+        STR_SET_DST,
+        STR_SET_NTP_SYNC,
         STR_SET_AUTODIM,
         STR_SET_NETWORK,
         STR_SET_ABOUT,
@@ -423,22 +496,37 @@ static void build_main_view(void) {
 
 static void refresh_net_view(bool animate) {
     const app_settings_t *cfg = app_settings_get();
-    uint8_t mac[6] = {0};
-    (void)esp_read_mac(mac, ESP_MAC_EFUSE_FACTORY);
+    net_status_t net = {0};
+    net_service_get_status(&net);
+    bt_status_t bt = {0};
+    bt_service_get_status(&bt);
 
     if (s_net_vals[NET_WIFI]) {
-        lv_label_set_text(s_net_vals[NET_WIFI],
-                          cfg->wifi_enabled ? i18n_str(STR_NET_STUB) : i18n_str(STR_SYSMON_OFF));
+        lv_label_set_text(s_net_vals[NET_WIFI], wifi_state_label(net.wifi_state));
     }
     if (s_net_vals[NET_SSID]) {
-        lv_label_set_text(s_net_vals[NET_SSID], i18n_str(STR_NET_UNCONF));
+        lv_label_set_text(s_net_vals[NET_SSID],
+                          net.has_creds ? net.ssid : i18n_str(STR_NET_UNCONF));
+    }
+    if (s_net_vals[NET_IP]) {
+        if (net.wifi_state == NET_WIFI_CONNECTED) {
+            lv_label_set_text_fmt(s_net_vals[NET_IP], "%s", net.ip_str);
+        } else {
+            lv_label_set_text(s_net_vals[NET_IP], "--");
+        }
+    }
+    if (s_net_vals[NET_NTP_AUTO]) {
+        lv_label_set_text(s_net_vals[NET_NTP_AUTO],
+                          cfg->ntp_auto ? i18n_str(STR_NET_AUTO) : i18n_str(STR_NET_MANUAL));
+    }
+    if (s_net_vals[NET_NTP_NOW]) {
+        lv_label_set_text(s_net_vals[NET_NTP_NOW], ntp_state_label(net.ntp_state, true));
     }
     if (s_net_vals[NET_BT]) {
-        lv_label_set_text(s_net_vals[NET_BT],
-                          cfg->bt_enabled ? i18n_str(STR_NET_STUB) : i18n_str(STR_SYSMON_OFF));
+        lv_label_set_text(s_net_vals[NET_BT], bt_state_label(bt.state));
     }
     if (s_net_vals[NET_BT_NAME]) {
-        lv_label_set_text_fmt(s_net_vals[NET_BT_NAME], "Reliq-%02X%02X", mac[4], mac[5]);
+        lv_label_set_text(s_net_vals[NET_BT_NAME], bt.dev_name);
     }
 
     for (int i = 0; i < NET_COUNT; i++) {
@@ -449,19 +537,19 @@ static void refresh_net_view(bool animate) {
         if (s_net_vals[i]) lv_obj_set_state(s_net_vals[i], LV_STATE_CHECKED, sel);
     }
 
-    if (s_list) {
-        int32_t item_y = PAD_TOP + s_net_sel * (ROW_H + ROW_GAP);
-        int32_t scroll_y = item_y - (UI_VIEWPORT_H / 2) + (ROW_H / 2);
-        if (scroll_y < 0) scroll_y = 0;
-        lv_obj_scroll_to_y(s_list, scroll_y, animate ? LV_ANIM_ON : LV_ANIM_OFF);
+    if (s_list && s_net_rows[s_net_sel]) {
+        lv_obj_scroll_to_view(s_net_rows[s_net_sel], animate ? LV_ANIM_ON : LV_ANIM_OFF);
     }
     update_thumb(s_net_sel, NET_COUNT, animate);
 }
 
 static void build_network_view(void) {
-    static const str_id_t net_titles[4] = {
+    static const str_id_t net_titles[7] = {
         STR_NET_WIFI,
         STR_NET_SSID,
+        STR_NET_IP,
+        STR_NET_NTP_AUTO,
+        STR_NET_NTP_NOW,
         STR_NET_BT,
         STR_NET_BT_NAME,
     };
@@ -471,7 +559,7 @@ static void build_network_view(void) {
     s_net_sel = 0;
 
     s_list = create_scrollable_list(s_viewport);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 7; i++) {
         lv_obj_t *row = make_styled_row(s_list, 202, ROW_H);
 
         lv_obj_t *name = lv_label_create(row);
@@ -482,6 +570,9 @@ static void build_network_view(void) {
 
         lv_obj_t *val = lv_label_create(row);
         lv_label_set_text(val, "");
+        lv_obj_set_width(val, 108);
+        lv_label_set_long_mode(val, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_align(val, LV_ALIGN_RIGHT_MID, 0, 0);
         lv_obj_add_style(val, &s_st_val, 0);
         lv_obj_add_style(val, &s_st_val_sel, LV_STATE_CHECKED);
@@ -491,14 +582,28 @@ static void build_network_view(void) {
         s_net_vals[i] = val;
     }
 
-    lv_obj_t *notice = make_styled_row(s_list, 202, 54);
+    bt_status_t bt = {0};
+    bt_service_get_status(&bt);
+
+    lv_obj_t *notice = make_styled_row(s_list, 202, LV_SIZE_CONTENT);
+    lv_obj_set_layout(notice, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(notice, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(notice, 4, 0);
+
     lv_obj_t *nlbl = lv_label_create(notice);
     lv_label_set_text(nlbl, i18n_str(STR_NET_NOTICE));
     lv_obj_set_width(nlbl, 180);
     lv_label_set_long_mode(nlbl, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(nlbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(nlbl, ui_text_sub_color(), 0);
-    lv_obj_align(nlbl, LV_ALIGN_LEFT_MID, 0, 0);
+
+    lv_obj_t *sn_lbl = lv_label_create(notice);
+    lv_label_set_text_fmt(sn_lbl, "%s: %s", i18n_str(STR_ABOUT_SN), bt.sn);
+    lv_obj_set_width(sn_lbl, 180);
+    lv_label_set_long_mode(sn_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(sn_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(sn_lbl, ui_accent_color(), 0);
+
     s_net_rows[NET_NOTICE] = notice;
 
     create_rail(s_viewport);
@@ -514,17 +619,33 @@ static void update_about_focus(bool animate) {
         lv_obj_set_style_border_color(s_about_cards[i],
                                       (i == s_about_card) ? accent : ui_border_color(), 0);
     }
-    if (s_list) {
-        lv_obj_scroll_to_y(s_list, s_about_card * 88, animate ? LV_ANIM_ON : LV_ANIM_OFF);
+    if (s_list && s_about_cards[s_about_card]) {
+        lv_obj_scroll_to_view(s_about_cards[s_about_card], animate ? LV_ANIM_ON : LV_ANIM_OFF);
     }
     update_thumb(s_about_card, ABOUT_CARD_COUNT, animate);
 }
 
-static lv_obj_t *make_about_line(lv_obj_t *card, int32_t y, lv_color_t col) {
+static lv_obj_t *create_about_flex_card(lv_obj_t *parent, const char *heading) {
+    lv_obj_t *card = ui_create_card(parent, 204, LV_SIZE_CONTENT, 12, 10);
+    lv_obj_set_layout(card, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(card, 4, 0);
+
+    lv_obj_t *hdr = lv_label_create(card);
+    lv_obj_set_width(hdr, 182);
+    lv_label_set_long_mode(hdr, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(hdr, heading);
+    lv_obj_set_style_text_font(hdr, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(hdr, ui_accent_color(), 0);
+    return card;
+}
+
+static lv_obj_t *add_about_wrap_line(lv_obj_t *card, lv_color_t col) {
     lv_obj_t *lbl = lv_label_create(card);
+    lv_obj_set_width(lbl, 182);
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(lbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(lbl, col, 0);
-    lv_obj_set_pos(lbl, 0, y);
     return lbl;
 }
 
@@ -541,6 +662,8 @@ static void build_about_view(void) {
 
     uint8_t mac[6] = {0};
     (void)esp_read_mac(mac, ESP_MAC_EFUSE_FACTORY);
+    char sn_buf[16];
+    bt_format_sn(mac, sn_buf);
 
     uint32_t flash_bytes = 0;
     (void)esp_flash_get_size(NULL, &flash_bytes);
@@ -550,48 +673,67 @@ static void build_about_view(void) {
     const char *part = app_settings_storage_partition();
     const bool has_stats = (nvs_get_stats(part, &nvs_st) == ESP_OK);
 
+    net_status_t net = {0};
+    net_service_get_status(&net);
+    bt_status_t bt = {0};
+    bt_service_get_status(&bt);
+    const app_settings_t *cfg = app_settings_get();
+    char tz_buf[20];
+    time_fmt_utc_label(cfg->tz_offset_h, cfg->dst_enabled != 0U, tz_buf, sizeof(tz_buf));
+
     /* Card 0: Firmware */
-    lv_obj_t *c0 = ui_create_card(s_list, 202, 102, 12, 10);
+    lv_obj_t *c0 = create_about_flex_card(s_list, i18n_str(STR_ABOUT_FW));
     s_about_cards[0] = c0;
-    lv_label_set_text(make_about_line(c0, 0, ui_accent_color()), i18n_str(STR_ABOUT_FW));
-    lv_label_set_text_fmt(make_about_line(c0, 20, ui_text_color()),
-                          "%s v%s", i18n_str(STR_ABOUT_VER), desc ? desc->version : "?");
-    lv_label_set_text_fmt(make_about_line(c0, 40, ui_text_body_color()),
-                          "%s %s", desc ? desc->date : "", desc ? desc->time : "");
-    lv_label_set_text_fmt(make_about_line(c0, 60, ui_text_sub_color()),
-                          "IDF %s · LV %d.%d.%d", esp_get_idf_version(),
+    lv_label_set_text_fmt(add_about_wrap_line(c0, ui_text_color()),
+                          "%s: v%s", i18n_str(STR_ABOUT_VER), desc ? desc->version : "?");
+    lv_label_set_text_fmt(add_about_wrap_line(c0, ui_text_body_color()),
+                          "%s: %s %s", i18n_str(STR_ABOUT_BUILD),
+                          desc ? desc->date : "", desc ? desc->time : "");
+    lv_label_set_text_fmt(add_about_wrap_line(c0, ui_text_sub_color()),
+                          "ESP-IDF %s\nLVGL %d.%d.%d", esp_get_idf_version(),
                           LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
 
     /* Card 1: Hardware & SN */
-    lv_obj_t *c1 = ui_create_card(s_list, 202, 102, 12, 10);
+    lv_obj_t *c1 = create_about_flex_card(s_list, i18n_str(STR_ABOUT_HW));
     s_about_cards[1] = c1;
-    lv_label_set_text(make_about_line(c1, 0, ui_accent_color()), i18n_str(STR_ABOUT_HW));
-    lv_label_set_text_fmt(make_about_line(c1, 20, ui_text_color()),
+    lv_label_set_text_fmt(add_about_wrap_line(c1, ui_text_color()),
                           "ESP32-C3 rev %d.%d", chip.revision / 100, chip.revision % 100);
-    lv_label_set_text_fmt(make_about_line(c1, 40, ui_text_body_color()),
-                          "%s AR-%02X%02X%02X%02X%02X%02X", i18n_str(STR_ABOUT_SN),
-                          mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-    lv_label_set_text_fmt(make_about_line(c1, 60, ui_text_sub_color()),
-                          "MAC %02X:%02X:%02X:%02X:%02X:%02X",
+    lv_label_set_text_fmt(add_about_wrap_line(c1, ui_text_body_color()),
+                          "%s: %s", i18n_str(STR_ABOUT_SN), sn_buf);
+    lv_label_set_text_fmt(add_about_wrap_line(c1, ui_text_sub_color()),
+                          "MAC: %02X:%02X:%02X:%02X:%02X:%02X",
                           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
     /* Card 2: Memory & Storage */
-    lv_obj_t *c2 = ui_create_card(s_list, 202, 92, 12, 10);
+    lv_obj_t *c2 = create_about_flex_card(s_list, i18n_str(STR_ABOUT_MEM));
     s_about_cards[2] = c2;
-    lv_label_set_text(make_about_line(c2, 0, ui_accent_color()), i18n_str(STR_ABOUT_MEM));
     if (has_stats) {
-        lv_label_set_text_fmt(make_about_line(c2, 20, ui_text_color()),
-                              "%s %s (%u/%u)", i18n_str(STR_ABOUT_STORAGE), part,
+        lv_label_set_text_fmt(add_about_wrap_line(c2, ui_text_color()),
+                              "%s: %s (%u/%u)", i18n_str(STR_ABOUT_STORAGE), part,
                               (unsigned)nvs_st.used_entries, (unsigned)nvs_st.total_entries);
     } else {
-        lv_label_set_text_fmt(make_about_line(c2, 20, ui_text_color()),
-                              "%s %s (128 KB)", i18n_str(STR_ABOUT_STORAGE), part);
+        lv_label_set_text_fmt(add_about_wrap_line(c2, ui_text_color()),
+                              "%s: %s (128 KB)", i18n_str(STR_ABOUT_STORAGE), part);
     }
-    lv_label_set_text_fmt(make_about_line(c2, 42, ui_text_body_color()),
-                          "Flash %lu MB · %s %luK",
+    lv_label_set_text_fmt(add_about_wrap_line(c2, ui_text_body_color()),
+                          "Flash: %lu MB · %s: %lu KB",
                           (unsigned long)flash_mb,
                           i18n_str(STR_ABOUT_DRAM),
                           (unsigned long)(esp_get_free_heap_size() / 1024U));
+
+    /* Card 3: Connectivity & Time */
+    lv_obj_t *c3 = create_about_flex_card(s_list, i18n_str(STR_ABOUT_CONN));
+    s_about_cards[3] = c3;
+    lv_label_set_text_fmt(add_about_wrap_line(c3, ui_text_color()),
+                          "%s: %s (%s)", i18n_str(STR_NET_WIFI),
+                          wifi_state_label(net.wifi_state),
+                          net.wifi_state == NET_WIFI_CONNECTED ? net.ip_str : "--");
+    lv_label_set_text_fmt(add_about_wrap_line(c3, ui_text_body_color()),
+                          "BLE: %s (%s)", bt.dev_name, bt_state_label(bt.state));
+    lv_label_set_text_fmt(add_about_wrap_line(c3, ui_text_sub_color()),
+                          "%s: %s · %s: %s",
+                          i18n_str(STR_SET_TIMEZONE), tz_buf,
+                          i18n_str(STR_SET_NTP_SYNC), ntp_state_label(net.ntp_state, false));
 
     create_rail(s_viewport);
     update_about_focus(false);
@@ -673,6 +815,12 @@ static void adjust_edit(int delta) {
     } else if (s_edit == EDIT_DATE_D) {
         const int md = rtc_days_in_month(s_edit_year, s_edit_mon);
         s_edit_day = ((s_edit_day - 1 + delta + md) % md) + 1;
+    } else if (s_edit == EDIT_TZ) {
+        int tz = (int)cfg->tz_offset_h + delta;
+        if (tz < -12) tz = 14;
+        if (tz > 14) tz = -12;
+        app_settings_set_tz_offset((int8_t)tz);
+        rtc_clock_apply_tz();
     }
     refresh_main_values();
 }
@@ -680,7 +828,7 @@ static void adjust_edit(int delta) {
 static void handle_main_ok(void) {
     const app_settings_t *cfg = app_settings_get();
 
-    if (s_edit == EDIT_BL || s_edit == EDIT_VOL) {
+    if (s_edit == EDIT_BL || s_edit == EDIT_VOL || s_edit == EDIT_TZ) {
         s_edit = EDIT_NONE;
         app_settings_save();
         refresh_main_values();
@@ -718,6 +866,9 @@ static void handle_main_ok(void) {
     }
     if (s_edit == EDIT_RESET_CONFIRM) {
         app_settings_reset_defaults();
+        rtc_clock_apply_tz();
+        net_service_set_wifi_enabled(false);
+        bt_service_set_enabled(false);
         s_edit = EDIT_NONE;
         ui_shell_apply_theme();
         return;
@@ -771,6 +922,17 @@ static void handle_main_ok(void) {
         s_edit_day = t.tm_mday;
         s_edit = EDIT_DATE_Y;
         break;
+    case SET_TIMEZONE:
+        s_edit = EDIT_TZ;
+        break;
+    case SET_DST:
+        app_settings_set_dst_enabled(!cfg->dst_enabled);
+        app_settings_save();
+        rtc_clock_apply_tz();
+        break;
+    case SET_NTP_SYNC:
+        (void)net_service_sync_ntp_now();
+        break;
     case SET_AUTODIM:
         app_settings_set_auto_dim((uint8_t)((cfg->auto_dim_idx + 1U) % 4U));
         app_settings_save();
@@ -805,11 +967,18 @@ static void settings_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
         } else if (btn == BSP_BTN_OK) {
             const app_settings_t *cfg = app_settings_get();
             if (s_net_sel == NET_WIFI) {
-                app_settings_set_wifi_enabled(!cfg->wifi_enabled);
+                net_service_set_wifi_enabled(!cfg->wifi_enabled);
                 app_settings_save();
                 refresh_net_view(false);
+            } else if (s_net_sel == NET_NTP_AUTO) {
+                app_settings_set_ntp_auto(!cfg->ntp_auto);
+                app_settings_save();
+                refresh_net_view(false);
+            } else if (s_net_sel == NET_NTP_NOW) {
+                (void)net_service_sync_ntp_now();
+                refresh_net_view(false);
             } else if (s_net_sel == NET_BT) {
-                app_settings_set_bt_enabled(!cfg->bt_enabled);
+                bt_service_set_enabled(!cfg->bt_enabled);
                 app_settings_save();
                 refresh_net_view(false);
             }
@@ -856,6 +1025,8 @@ static void settings_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
 static void settings_on_tick(void) {
     if (s_subview == SUB_MAIN && s_edit == EDIT_NONE) {
         refresh_main_values();
+    } else if (s_subview == SUB_NETWORK) {
+        refresh_net_view(false);
     }
 }
 

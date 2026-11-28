@@ -2,8 +2,10 @@
 #include "app_settings.h"
 #include "esp_log.h"
 #include "nvs.h"
+#include "time_fmt.h"
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 
@@ -14,6 +16,8 @@ static const char *RTC_NVS_NS = "rtc";
 #define RTC_SAVE_PERIOD_SEC 300U
 
 static bool s_manual_set;
+static bool s_ntp_synced;
+static int64_t s_last_sync_epoch;
 static uint32_t s_save_tick_cnt;
 
 static int parse_month(const char *mmm) {
@@ -72,6 +76,16 @@ static time_t parse_build_epoch(void) {
     return epoch;
 }
 
+void rtc_clock_apply_tz(void) {
+    const app_settings_t *cfg = app_settings_get();
+    char tz_buf[16];
+    time_fmt_posix_tz(cfg->tz_offset_h, cfg->dst_enabled != 0U, tz_buf, sizeof(tz_buf));
+    setenv("TZ", tz_buf, 1);
+    tzset();
+    ESP_LOGI(TAG, "Applied timezone %s (UTC%+d, DST=%u)",
+             tz_buf, (int)cfg->tz_offset_h, (unsigned)cfg->dst_enabled);
+}
+
 void rtc_clock_save(void) {
     const char *part = app_settings_storage_partition();
     const time_t now = time(NULL);
@@ -85,6 +99,8 @@ void rtc_clock_save(void) {
     }
     nvs_set_i64(h, "epoch", (int64_t)now);
     nvs_set_u8(h, "manual", s_manual_set ? 1U : 0U);
+    nvs_set_u8(h, "ntp_ok", s_ntp_synced ? 1U : 0U);
+    nvs_set_i64(h, "ntp_ts", s_last_sync_epoch);
     err = nvs_commit(h);
     nvs_close(h);
     if (err != ESP_OK) {
@@ -93,9 +109,13 @@ void rtc_clock_save(void) {
 }
 
 void rtc_clock_init(void) {
+    rtc_clock_apply_tz();
+
     const char *part = app_settings_storage_partition();
     int64_t saved_epoch = 0;
     uint8_t saved_manual = 0;
+    uint8_t saved_ntp_ok = 0;
+    int64_t saved_ntp_ts = 0;
     bool has_saved = false;
 
     nvs_handle_t h;
@@ -104,6 +124,8 @@ void rtc_clock_init(void) {
             saved_epoch >= RTC_MIN_VALID_EPOCH) {
             has_saved = true;
             (void)nvs_get_u8(h, "manual", &saved_manual);
+            (void)nvs_get_u8(h, "ntp_ok", &saved_ntp_ok);
+            (void)nvs_get_i64(h, "ntp_ts", &saved_ntp_ts);
         }
         nvs_close(h);
     }
@@ -112,23 +134,29 @@ void rtc_clock_init(void) {
     if ((long long)now >= RTC_MIN_VALID_EPOCH) {
         if (has_saved) {
             s_manual_set = (saved_manual != 0U);
+            s_ntp_synced = (saved_ntp_ok != 0U);
+            s_last_sync_epoch = saved_ntp_ts;
         }
-        ESP_LOGI(TAG, "Internal RTC preserved across reset (epoch=%lld, manual=%d)",
-                 (long long)now, (int)s_manual_set);
+        ESP_LOGI(TAG, "Internal RTC preserved across reset (epoch=%lld, manual=%d, ntp=%d)",
+                 (long long)now, (int)s_manual_set, (int)s_ntp_synced);
         return;
     }
 
     const time_t build_epoch = parse_build_epoch();
-    if (has_saved && (saved_manual != 0U || saved_epoch >= (int64_t)build_epoch)) {
+    if (has_saved && (saved_manual != 0U || saved_ntp_ok != 0U || saved_epoch >= (int64_t)build_epoch)) {
         struct timeval tv = { .tv_sec = (time_t)saved_epoch, .tv_usec = 0 };
         settimeofday(&tv, NULL);
         s_manual_set = (saved_manual != 0U);
-        ESP_LOGI(TAG, "Restored RTC from %s (epoch=%lld, manual=%d)",
-                 part, (long long)saved_epoch, (int)s_manual_set);
+        s_ntp_synced = (saved_ntp_ok != 0U);
+        s_last_sync_epoch = saved_ntp_ts;
+        ESP_LOGI(TAG, "Restored RTC from %s (epoch=%lld, manual=%d, ntp=%d)",
+                 part, (long long)saved_epoch, (int)s_manual_set, (int)s_ntp_synced);
     } else {
         struct timeval tv = { .tv_sec = build_epoch, .tv_usec = 0 };
         settimeofday(&tv, NULL);
         s_manual_set = false;
+        s_ntp_synced = false;
+        s_last_sync_epoch = 0;
         ESP_LOGI(TAG, "Internal RTC cold-seeded from build time (%s %s)", __DATE__, __TIME__);
     }
 }
@@ -151,6 +179,7 @@ void rtc_clock_set_hm(int hour, int minute) {
         struct timeval tv = { .tv_sec = epoch, .tv_usec = 0 };
         settimeofday(&tv, NULL);
         s_manual_set = true;
+        s_ntp_synced = false;
         rtc_clock_save();
     }
 }
@@ -175,8 +204,24 @@ void rtc_clock_set_date(int year, int month, int day) {
         struct timeval tv = { .tv_sec = epoch, .tv_usec = 0 };
         settimeofday(&tv, NULL);
         s_manual_set = true;
+        s_ntp_synced = false;
         rtc_clock_save();
     }
+}
+
+void rtc_clock_set_epoch(int64_t unix_sec, bool from_ntp) {
+    if (unix_sec < RTC_MIN_VALID_EPOCH) return;
+    struct timeval tv = { .tv_sec = (time_t)unix_sec, .tv_usec = 0 };
+    settimeofday(&tv, NULL);
+    if (from_ntp) {
+        s_ntp_synced = true;
+        s_last_sync_epoch = unix_sec;
+        s_manual_set = false;
+    } else {
+        s_manual_set = true;
+        s_ntp_synced = false;
+    }
+    rtc_clock_save();
 }
 
 bool rtc_clock_is_manual(void) {
@@ -185,6 +230,14 @@ bool rtc_clock_is_manual(void) {
 
 void rtc_clock_mark_manual(void) {
     s_manual_set = true;
+}
+
+bool rtc_clock_is_ntp_synced(void) {
+    return s_ntp_synced;
+}
+
+int64_t rtc_clock_last_sync_epoch(void) {
+    return s_last_sync_epoch;
 }
 
 void rtc_clock_tick_1s(void) {

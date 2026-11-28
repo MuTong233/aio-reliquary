@@ -127,6 +127,9 @@ static void render_scaled_strip_bilinear(const showcase_frame_t *frm_a,
     const int32_t cx_q16 = cx_q8 << 8;
     const int32_t cy_q16 = cy_q8 << 8;
     const int32_t start_sx_q16 = cx_q16 - 120 * (int32_t)step_q16;
+    const int32_t end_sx_q16 = start_sx_q16 + ((int32_t)SHOWCASE_W - 1) * (int32_t)step_q16;
+    const bool interior_x = (start_sx_q16 >= 0) &&
+                            (end_sx_q16 < (((int32_t)SHOWCASE_W - 1) << 16));
 
     for (int32_t row = 0; row < y_count; row++) {
         const int32_t y = y_start + row;
@@ -147,33 +150,59 @@ static void render_scaled_strip_bilinear(const showcase_frame_t *frm_a,
 
         int32_t sx_q16 = start_sx_q16;
         if (blend_q5 == 0U) {
-            for (int32_t x = 0; x < (int32_t)SHOWCASE_W; x++) {
-                const int32_t sx0 = clamp_i32(sx_q16 >> 16, 0, (int32_t)SHOWCASE_W - 1);
-                const int32_t sx1 = clamp_i32(sx0 + 1, 0, (int32_t)SHOWCASE_W - 1);
-                const uint32_t wx = (sx_q16 >= 0 && sx0 < (int32_t)SHOWCASE_W - 1)
-                                        ? ((uint32_t)(sx_q16 >> 11) & 31U)
-                                        : 0U;
-                dst_row[x] = sample_bilinear_row(a_row0, a_row1, pal_ram, sx0, sx1, wx, wy);
-                sx_q16 += (int32_t)step_q16;
+            if (interior_x) {
+                for (int32_t x = 0; x < (int32_t)SHOWCASE_W; x++) {
+                    const int32_t sx0 = sx_q16 >> 16;
+                    const uint32_t wx = (uint32_t)(sx_q16 >> 11) & 31U;
+                    dst_row[x] = sample_bilinear_row(a_row0, a_row1, pal_ram, sx0, sx0 + 1, wx, wy);
+                    sx_q16 += (int32_t)step_q16;
+                }
+            } else {
+                for (int32_t x = 0; x < (int32_t)SHOWCASE_W; x++) {
+                    const int32_t sx0 = clamp_i32(sx_q16 >> 16, 0, (int32_t)SHOWCASE_W - 1);
+                    const int32_t sx1 = clamp_i32(sx0 + 1, 0, (int32_t)SHOWCASE_W - 1);
+                    const uint32_t wx = (sx_q16 >= 0 && sx0 < (int32_t)SHOWCASE_W - 1)
+                                            ? ((uint32_t)(sx_q16 >> 11) & 31U)
+                                            : 0U;
+                    dst_row[x] = sample_bilinear_row(a_row0, a_row1, pal_ram, sx0, sx1, wx, wy);
+                    sx_q16 += (int32_t)step_q16;
+                }
             }
         } else {
             const uint8_t *b_row0 = px_b + off0;
             const uint8_t *b_row1 = px_b + off1;
-            for (int32_t x = 0; x < (int32_t)SHOWCASE_W; x++) {
-                const int32_t sx0 = clamp_i32(sx_q16 >> 16, 0, (int32_t)SHOWCASE_W - 1);
-                const int32_t sx1 = clamp_i32(sx0 + 1, 0, (int32_t)SHOWCASE_W - 1);
-                const uint32_t wx = (sx_q16 >= 0 && sx0 < (int32_t)SHOWCASE_W - 1)
-                                        ? ((uint32_t)(sx_q16 >> 11) & 31U)
-                                        : 0U;
-                const uint16_t ca = sample_bilinear_row(a_row0, a_row1, pal_ram, sx0, sx1, wx, wy);
-                if (a_row0[sx0] == b_row0[sx0] && a_row0[sx1] == b_row0[sx1] &&
-                    a_row1[sx0] == b_row1[sx0] && a_row1[sx1] == b_row1[sx1]) {
-                    dst_row[x] = ca;
-                } else {
-                    const uint16_t cb = sample_bilinear_row(b_row0, b_row1, pal_ram, sx0, sx1, wx, wy);
-                    dst_row[x] = (ca == cb) ? ca : lerp565_q5(ca, cb, blend_q5);
+            if (interior_x) {
+                for (int32_t x = 0; x < (int32_t)SHOWCASE_W; x++) {
+                    const int32_t sx0 = sx_q16 >> 16;
+                    const int32_t sx1 = sx0 + 1;
+                    const uint32_t wx = (uint32_t)(sx_q16 >> 11) & 31U;
+                    const uint16_t ca = sample_bilinear_row(a_row0, a_row1, pal_ram, sx0, sx1, wx, wy);
+                    if (a_row0[sx0] == b_row0[sx0] && a_row0[sx1] == b_row0[sx1] &&
+                        a_row1[sx0] == b_row1[sx0] && a_row1[sx1] == b_row1[sx1]) {
+                        dst_row[x] = ca;
+                    } else {
+                        const uint16_t cb = sample_bilinear_row(b_row0, b_row1, pal_ram, sx0, sx1, wx, wy);
+                        dst_row[x] = (ca == cb) ? ca : lerp565_q5(ca, cb, blend_q5);
+                    }
+                    sx_q16 += (int32_t)step_q16;
                 }
-                sx_q16 += (int32_t)step_q16;
+            } else {
+                for (int32_t x = 0; x < (int32_t)SHOWCASE_W; x++) {
+                    const int32_t sx0 = clamp_i32(sx_q16 >> 16, 0, (int32_t)SHOWCASE_W - 1);
+                    const int32_t sx1 = clamp_i32(sx0 + 1, 0, (int32_t)SHOWCASE_W - 1);
+                    const uint32_t wx = (sx_q16 >= 0 && sx0 < (int32_t)SHOWCASE_W - 1)
+                                            ? ((uint32_t)(sx_q16 >> 11) & 31U)
+                                            : 0U;
+                    const uint16_t ca = sample_bilinear_row(a_row0, a_row1, pal_ram, sx0, sx1, wx, wy);
+                    if (a_row0[sx0] == b_row0[sx0] && a_row0[sx1] == b_row0[sx1] &&
+                        a_row1[sx0] == b_row1[sx0] && a_row1[sx1] == b_row1[sx1]) {
+                        dst_row[x] = ca;
+                    } else {
+                        const uint16_t cb = sample_bilinear_row(b_row0, b_row1, pal_ram, sx0, sx1, wx, wy);
+                        dst_row[x] = (ca == cb) ? ca : lerp565_q5(ca, cb, blend_q5);
+                    }
+                    sx_q16 += (int32_t)step_q16;
+                }
             }
         }
     }
