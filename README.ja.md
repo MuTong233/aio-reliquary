@@ -6,6 +6,15 @@
 
 **FoloToy AI Passport** ハードウェアプラットフォーム上で **ESP-IDF v6.1.1** と **LVGL 9.6.0** を用いて構築された、スタンドアロン ESP32-C3 ハンドヘルド計測器 UI ファームウェアです。
 
+> [!IMPORTANT]
+> **著作権および非商用利用に関するご注意（『アークナイツ』ゲーム素材）**
+>
+> 本リポジトリは**非公式・非商用のファンメイドプロジェクト**であり、Hypergryph、Studio Montagne、および Yostar とは一切関係ありません。
+>
+> 本リポジトリにはゲーム **『アークナイツ』（*Arknights* / 《明日方舟》）** の著作権保護対象リソースが含まれています——具体的には**ロスモンティス（Rosmontis / `391_rosmon`）** の事前レンダリング済み Spine 3.8 ちびスプライト（`main/pet_rosmon_sprites.*`）、**`2025#sale#4`（*《軽やかな夢》*）** ダイナミックイラスト（`main/showcase_rosmon_data.*`）、およびローカライズ済み PRTS ドシエ・ボイステキスト（`main/i18n.c`、`main/ui/app_pets.c`、`main/ui/app_showcase.c`）です。
+>
+> 『アークナイツ』のキャラクター、イラスト、アニメーション、および設定に関するすべての権利は **© Hypergryph（上海鷹角網絡科技有限公司） / Studio Montagne / Yostar** に帰属します。**これらの素材および素材を含むファームウェアビルドの商用利用は固く禁じられています。**
+
 ## 機能と UI アーキテクチャ
 
 - **常駐シェル & ステータスバー**（`main/ui/ui_shell.c`）:
@@ -127,3 +136,8 @@ aio-reliquary/
     ├── gen_font.py             # TrueType -> LVGL 9.6 4bpp フォント生成スクリプト
     └── pack_showcase_rosmon.py # ショーケースアセットパッカー
 ```
+
+## ライセンスと著作権
+
+- **ファームウェアおよびホストツール**：**GNU General Public License v3.0**（[`LICENSE`](LICENSE)）の下で公開されています。本ファームウェアを改変・再配布する場合（コンパイル済みバイナリを含む）、GPL-3.0 に従い対応する完全なソースコードを公開する必要があります。
+- **非商用アセットに関する注意**：著作権で保護された『アークナイツ』ゲーム素材（`main/pet_rosmon_sprites.*`、`main/showcase_rosmon_data.*`、PRTS テキスト）およびその他のサードパーティ製メディア素材は GPL-3.0 の対象外であり、**非商用のファン活動・個人利用のみ**に限定されます。詳細は [`NOTICE`](NOTICE) をご覧ください。

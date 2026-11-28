@@ -6,6 +6,15 @@
 
 Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Passport** hardware platform using **ESP-IDF v6.1.1** and **LVGL 9.6.0**.
 
+> [!IMPORTANT]
+> **Copyright & Non-Commercial Notice (*Arknights* Assets)**
+>
+> This repository is an **unofficial, non-commercial fan project** and is **not** affiliated with or endorsed by Hypergryph, Studio Montagne, or Yostar.
+>
+> It includes copyrighted game resources from ***Arknights* (《明日方舟》 / アークナイツ)** — specifically **Rosmontis (`391_rosmon`)** pre-rendered Spine 3.8 chibi sprites (`main/pet_rosmon_sprites.*`), the **`2025#sale#4` (*Weightless Dream*)** dynamic illustration (`main/showcase_rosmon_data.*`), and localized PRTS dossier/voice-line text (`main/i18n.c`, `main/ui/app_pets.c`, `main/ui/app_showcase.c`).
+>
+> All rights to *Arknights* characters, artwork, animations, and lore belong to **© Hypergryph (上海鹰角网络科技有限公司) / Studio Montagne / Yostar**. **Commercial use of these assets or firmware builds containing them is strictly prohibited.**
+
 ## Features & UI Architecture
 
 - **Persistent Shell & Status Bar** (`main/ui/ui_shell.c`):
@@ -127,3 +136,8 @@ aio-reliquary/
     ├── gen_font.py           # TrueType -> LVGL 9.6 4bpp font generator
     └── pack_showcase_rosmon.py # Showcase asset packer
 ```
+
+## License & Copyright
+
+- **Firmware & Host Tools**: Licensed under the **GNU General Public License v3.0** ([`LICENSE`](LICENSE)). Any modified or redistributed firmware (including compiled binaries) must be accompanied by its corresponding source code under GPL-3.0.
+- **Non-Commercial Asset Notice**: Copyrighted *Arknights* game assets (`main/pet_rosmon_sprites.*`, `main/showcase_rosmon_data.*`, and PRTS text) and third-party media assets are **excluded** from GPL-3.0 and are strictly for **non-commercial fan/personal use**. See [`NOTICE`](NOTICE) for full details.

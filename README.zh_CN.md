@@ -6,6 +6,15 @@
 
 基于 **FoloToy AI Passport** 硬件平台、采用 **ESP-IDF v6.1.1** 与 **LVGL 9.6.0** 构建的独立 ESP32-C3 掌上仪器 UI 固件。
 
+> [!IMPORTANT]
+> **版权与非商业用途声明（《明日方舟》游戏素材）**
+>
+> 本项目为**非官方、非商业性质的同人爱好者项目**，与鹰角网络（Hypergryph）、Studio Montagne 或悠星（Yostar）无任何官方关联或授权关系。
+>
+> 本仓库包含来自游戏 **《明日方舟》（*Arknights*）** 的受版权保护素材——包括**迷迭香（Rosmontis / `391_rosmon`）** 预渲染 Spine 3.8 Q 版精灵帧（`main/pet_rosmon_sprites.*`）、**`2025#sale#4`（*《轻盈一梦》*）** 动态立绘（`main/showcase_rosmon_data.*`），以及本地化 PRTS 档案与语音台词文本（`main/i18n.c`、`main/ui/app_pets.c`、`main/ui/app_showcase.c`）。
+>
+> 《明日方舟》相关角色、美术立绘、动画及世界观设定之全部版权均归 **© 上海鹰角网络科技有限公司（Hypergryph） / Studio Montagne / Yostar** 所有。**严禁将上述素材或包含该素材的固件用于任何商业用途。**
+
 ## 功能特性与 UI 架构
 
 - **常驻外壳与状态栏**（`main/ui/ui_shell.c`）：
@@ -127,3 +136,8 @@ aio-reliquary/
     ├── gen_font.py             # TrueType -> LVGL 9.6 4bpp 字体生成器
     └── pack_showcase_rosmon.py # 动态展示资源打包脚本
 ```
+
+## 许可证与版权声明
+
+- **固件与上位机代码**：基于 **GNU General Public License v3.0**（[`LICENSE`](LICENSE)）开源。任何修改或再分发本固件（含编译后的二进制镜像）的行为，均须按照 GPL-3.0 协议公开对应的完整源代码。
+- **非商业素材声明**：受版权保护的《明日方舟》游戏素材（`main/pet_rosmon_sprites.*`、`main/showcase_rosmon_data.*` 及 PRTS 文本）与其他第三方媒体素材**不包含**在 GPL-3.0 授权范围内，仅限**非商业同人及个人学习交流使用**。完整说明请参阅 [`NOTICE`](NOTICE)。

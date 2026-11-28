@@ -1,0 +1,48 @@
+aio-reliquary — Copyright, Non-Commercial & Third-Party Assets Notice
+=====================================================================
+
+1. Firmware & Host Software (GPL-3.0)
+-------------------------------------
+Unless otherwise noted below, the original firmware source code, BSP drivers,
+build scripts, host tools, and documentation in this repository are licensed
+under the GNU General Public License v3.0 (see `LICENSE`).
+
+If you modify and distribute this firmware (in source or compiled binary form),
+you must publish your complete corresponding source code under the terms of
+GPL-3.0.
+
+
+2. Copyrighted Game Assets — Strictly Non-Commercial (*Arknights*)
+------------------------------------------------------------------
+The following assets and derived data files in this repository are **EXCLUDED**
+from the GNU GPL v3.0 license and are NOT open-source:
+
+  - `main/pet_rosmon_sprites.c`, `main/pet_rosmon_sprites.h`
+    (Pre-rendered Spine 3.8 chibi sprite frames for Rosmontis / `391_rosmon`)
+  - `main/showcase_rosmon_data.c`, `main/showcase_rosmon_data.h`
+    (Dual-LOD dynamic illustration `2025#sale#4` — *Weightless Dream*)
+  - Localized PRTS dossier & voice-line text in `main/i18n.c`,
+    `main/ui/app_pets.c`, and `main/ui/app_showcase.c`
+
+All copyrights, trademarks, and intellectual property rights to *Arknights*
+(《明日方舟》 / アークナイツ), its characters, artwork, animations, and lore
+belong exclusively to **© Hypergryph (上海鹰角网络科技有限公司) / Studio
+Montagne / Yostar**.
+
+These assets are included strictly for **non-commercial, personal fan-work and
+educational use** in accordance with fan-creation practices. **Commercial use,
+sale, or commercial redistribution of these assets or any firmware builds
+containing them is strictly prohibited.**
+
+
+3. Other Third-Party Components & Assets
+----------------------------------------
+  - **FoloToy AI Passport BSP** (`components/bsp/`): MIT License
+    (`Copyright (c) 2026 FoloToy`), modified locally for performance
+    optimization.
+  - **ESP-IDF** (Espressif Systems): Apache License 2.0
+  - **LVGL** (`components/lvgl`): MIT License
+  - **Sarasa Gothic / Sarasa UI SC** (`main/fonts/`): SIL Open Font License 1.1
+  - **MIDI & SoundFont assets** (`assets/midi/`, `assets/soundfont/`,
+    `main/midi_piano_bank.*`, `main/midi_tracks.*`): Copyright of their
+    respective owners; included for non-commercial personal/educational use.
