@@ -26,20 +26,21 @@ Standalone ESP32-C3 handheld instrument UI firmware built on the **FoloToy AI Pa
   - **Page 2 — Desk Calendar**: Large day number, weekday/month, 7-day week strip highlighting today, and month progress bar.
   - **Page 3 — System Vitals**: Dual LVGL arc gauges for CPU % and free heap KB, plus FPS, tasks, DMA max block, and uptime.
   - **Page 4 — Power & Audio Glance**: CW2017 battery SOC arc gauge with mV readout alongside CW2017 and ES8311 status tiles.
-- **Scrollable Animated Application Menu & 13 Apps** (`main/ui/ui_menu.c`):
+- **Scrollable Animated Application Menu & 14 Apps** (`main/ui/ui_menu.c`):
   - **Calendar** (`app_calendar.c`): Interactive monthly `lv_calendar` grid with month stepping and quick jump to today.
   - **Recorder** (`app_recorder.c`): 12-bar live VU visualizer, 2.5 s 16 kHz ES8311 microphone recording with session playback, C5→E5→G5 test chime, and inline volume control.
-  - **MIDI Player** (`app_midi.c`): 12-voice polyphonic piano synthesizer (`22,050 Hz` ES8311 playback) with Casio CTK-230 `Piano1` wavetable, 5 embedded MIDI tracks, 12-bar spectrum visualizer, and inline volume control.
+  - **MIDI Player** (`app_midi.c`): iPod-style Now Playing / Playlist / Info player backed by a 12-voice polyphonic piano synthesizer (`22,050 Hz` ES8311 playback) with Casio CTK-230 `Piano1` wavetable, 15 embedded MIDI tracks, 12-bar spectrum visualizer, and inline volume control.
   - **Gallery** (`app_gallery.c`): `120×160` LUT-accelerated RGB565 `lv_canvas` featuring 8 artworks (Aurora Wave, Metaballs, Sunset Grid, Starfield, Matrix Rain, Ember Fire, Mandelbrot, Color Bars) with **double-click `OK` fullscreen toggle** (`240×320`).
   - **Stopwatch** (`app_stopwatch.c`): Microsecond-accurate `esp_timer` `MM:SS.d` timer, start/pause, up to 4 laps, and scrollable lap list.
-  - **Countdown** (`app_countdown.c`): Preset focus timer (`1m–25m`) with arc ring and ES8311 alarm chime.
+  - **Countdown** (`app_countdown.c`): Focus timer with 11 presets (`1m–60m`) plus custom `MM:SS` picker, arc ring, and ES8311 alarm chime.
   - **Dice** (`app_dice.c`): Visual d6 pip die + multi-die polyhedral roller (`d4`–`d100`, `1–4` dice) with roll animation and history.
   - **Pong** (`app_pong.c`): Low-latency arcade Pong vs CPU (`UP`/`DOWN` hold paddle control, first to 7).
   - **TOTP 2FA** (`app_totp.c`, `totp_store.c`): RFC 6238 SHA-1 6/8-digit authenticator backed by persistent `user_nvs` secret storage (with Base32 support for BLE provisioning) and 30 s countdown bar.
   - **Pets** (`app_pets.c`): Stage 4 **Rosmontis (`391_rosmon`)** virtual deskpet featuring 62 pre-rendered Spine 3.8 chibi sprite frames (`Relax`, `Interact`, `Move`, `Sit`, `Sleep`), hunger/thirst/mood/energy/trust gameplay, NVS persistence, localized PRTS Wiki voice lines, and BLE Pet Beacon advertising.
   - **Showcase** (`app_showcase.c`): Full-screen `240×320` 2× SSAA Dual-LOD live dynamic illustration of Rosmontis (`2025#sale#4` — *Weightless Dream*) with stationary Bayer texture smoothing, `~22.7 FPS` temporal sub-frame interpolation, streaming bilinear zoom (`Full` / `Mid` / `Focus` / `Close`), multi-dialog PRTS dossier cards (`1/2` & `2/2`), and July 6 birthday notice.
+  - **Documents** (`app_documents.c`, `doc_rosmon_data.c`): Localized PRTS Wiki archive reader containing 8 Rosmontis operator profiles, medical/clinical notes, Elite Operator files, promotion record, and `"Notes"` module story with manual or auto-scroll reading.
   - **System** (`app_system.c`): 4 scrollable telemetry & diagnostic cards (Perf & Memory, CW2017 Battery, Live GPIO0 Button ADC Monitor, and Render Benchmark).
-  - **Settings & Host BLE** (`app_settings.c`, `net_service.c`, `bt_service.c`, `host/`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, UTC+/- Timezone, Daylight (`+1h`), Auto/Manual NTP calibration, Wi-Fi STA + NimBLE BLE 5.0 coexistence with SN HMAC-SHA256 authentication (plus `host/reliquary_bt.py` CLI & `host/reliquary_web_bt.html` Web Bluetooth companion), Auto-Dim, extended non-clipping About cards (`v0.5.0`), and Reset Defaults.
+  - **Settings & Host BLE** (`app_settings.c`, `net_service.c`, `bt_service.c`, `host/`): Persistent `user_nvs` (128 KB) configuration for Brightness, Volume, Dark/Light Theme, Accent Color, Clockface Theme, `24h`/`12h` Time Format, Language (`English` / `简体中文` / `日本語` rendered in **Sarasa Gothic**), Sysmon Overlay, Time, Date, UTC+/- Timezone, Daylight (`+1h`), Auto/Manual NTP calibration, Wi-Fi STA + NimBLE BLE 5.0 coexistence with SN HMAC-SHA256 authentication (plus `host/reliquary_bt.py` CLI & `host/reliquary_web_bt.html` Web Bluetooth companion), Auto-Dim, extended non-clipping About cards (`v0.6.0`), and Reset Defaults.
 
 ## Controls
 
@@ -48,7 +49,7 @@ The hardware provides three ADC-ladder buttons (`UP`, `DOWN`, `OK`):
 | View | `UP` / `DOWN` | `OK` Click | `OK` Double-Click | `OK` Long Press (500 ms) |
 | --- | --- | --- | --- | --- |
 | Home Screen | Scroll between 4 Home subpages | Open App Menu | Jump to Clockface (Page 1) | — |
-| App Menu | Scroll through 13 apps | Launch selected app | — | Return to Home Screen |
+| App Menu | Scroll through 14 apps | Launch selected app | — | Return to Home Screen |
 | Apps | App navigation / value edit | Primary action / confirm | Secondary action (where supported) | Return to App Menu |
 
 ## Hardware Summary

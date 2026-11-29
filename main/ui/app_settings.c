@@ -871,6 +871,7 @@ static void handle_main_ok(void) {
         bt_service_set_enabled(false);
         s_edit = EDIT_NONE;
         ui_shell_apply_theme();
+        ui_shell_refresh_status();
         return;
     }
 
@@ -970,6 +971,7 @@ static void settings_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
                 net_service_set_wifi_enabled(!cfg->wifi_enabled);
                 app_settings_save();
                 refresh_net_view(false);
+                ui_shell_refresh_status();
             } else if (s_net_sel == NET_NTP_AUTO) {
                 app_settings_set_ntp_auto(!cfg->ntp_auto);
                 app_settings_save();
@@ -981,6 +983,7 @@ static void settings_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
                 bt_service_set_enabled(!cfg->bt_enabled);
                 app_settings_save();
                 refresh_net_view(false);
+                ui_shell_refresh_status();
             }
         }
         return;

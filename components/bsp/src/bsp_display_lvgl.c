@@ -16,8 +16,8 @@
 
 static const char *TAG = "bsp_lvgl";
 
-#define BSP_LVGL_DRAW_BUFFER_LINES 24
-#define BSP_LVGL_TASK_STACK_BYTES  10240
+#define BSP_LVGL_DRAW_BUFFER_LINES 16
+#define BSP_LVGL_TASK_STACK_BYTES  8192
 #define BSP_LVGL_TASK_PRIORITY     4
 
 static lv_display_t     *s_disp;

@@ -1,5 +1,6 @@
 idf_component_register(
     SRCS "main.c"
+         "adpcm.c"
          "app_settings.c"
          "battery_service.c"
          "i18n.c"
@@ -20,6 +21,7 @@ idf_component_register(
          "pet_storage.c"
          "showcase_rosmon_data.c"
          "showcase_render.c"
+         "doc_rosmon_data.c"
          "ui/ui_shell.c"
          "ui/ui_home.c"
          "ui/ui_menu.c"
@@ -34,6 +36,7 @@ idf_component_register(
          "ui/app_totp.c"
          "ui/app_pets.c"
          "ui/app_showcase.c"
+         "ui/app_documents.c"
          "ui/app_system.c"
          "ui/app_settings.c"
          "fonts/font_sarasa_14.c"

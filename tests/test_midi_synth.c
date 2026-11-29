@@ -30,7 +30,7 @@ static void test_piano_bank(void) {
 }
 
 static void test_embedded_tracks(void) {
-    assert(g_midi_track_count == 5U);
+    assert(g_midi_track_count == 15U);
     midi_synth_t *s = calloc(1, sizeof(midi_synth_t));
     assert(s != NULL);
     int16_t pcm[256];
@@ -45,8 +45,8 @@ static void test_embedded_tracks(void) {
 
         assert(midi_synth_load(s, tr->data, tr->size, tr->duration_ms));
 
-        /* Render full song up to 30000 blocks (~348 s) */
-        const size_t max_blocks = 30000U;
+        /* Render full song up to 35000 blocks (~406 s) */
+        const size_t max_blocks = 35000U;
         uint64_t abs_sum = 0;
         int32_t max_amp = 0;
         uint8_t band_seen = 0;

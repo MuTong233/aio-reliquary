@@ -6,9 +6,9 @@
 
 #define UI_SCREEN_W   240
 #define UI_SCREEN_H   320
-#define UI_STATUS_H   40
-#define UI_VIEWPORT_Y 40
-#define UI_VIEWPORT_H 246
+#define UI_STATUS_H   30
+#define UI_VIEWPORT_Y 30
+#define UI_VIEWPORT_H 256
 #define UI_FOOTER_Y   286
 #define UI_FOOTER_H   34
 

@@ -26,20 +26,21 @@
   - **第 2 页 — 桌面日历**：大号日期数字、星期/月份、高亮今日的 7 天周条以及本月进度条。
   - **第 3 页 — 系统监控**：CPU 占用率与可用堆内存（KB）双 LVGL 圆弧仪表，以及帧率、任务数、最大 DMA 连续块与运行时间。
   - **第 4 页 — 电源与音频概览**：CW2017 电池电量圆弧仪表与毫伏（mV）读数，并列显示 CW2017 与 ES8311 状态卡片。
-- **带动画的可滚动应用菜单与 13 款内置应用**（`main/ui/ui_menu.c`）：
-  - **日历**（`app_calendar.c`）：可交互月历 `lv_calendar` 网格，支持按月翻页与快速跳转至今日。
-  - **录音机**（`app_recorder.c`）：12 段实时音量柱（VU）可视化、基于 ES8311 麦克风的 2.5 s 16 kHz 录音与回放、C5→E5→G5 测试提示音以及页内音量调节。
-  - **MIDI 音乐**（`app_midi.c`）：12 复音钢琴合成器（`22,050 Hz` ES8311 播放），搭载 Casio CTK-230 `Piano1` 波表、5 首内置 MIDI 乐曲、12 段频谱可视化与页内音量调节。
+- **带动画的可滚动应用菜单与 14 款内置应用**（`main/ui/ui_menu.c`）：
+  - **日历**（`app_calendar.c`）：可交互月历 `lv_calendar` 网格，支持按月翻页与双击 `OK` 快速跳转年月。
+  - **录音机**（`app_recorder.c`）：12 段实时音量柱（VU）可视化、基于 ES8311 麦克风的 4 s 16 kHz IMA-ADPCM 录音与回放、C5→E5→G5 测试提示音以及页内音量调节。
+  - **MIDI 音乐**（`app_midi.c`）：iPod 风格播放器（播放 / 歌单 / 自动滚动背景简介），搭载 Casio CTK-230 `Piano1` 波表 12 复音钢琴合成器（`22,050 Hz` ES8311 播放）、15 首内置 MIDI 乐曲、12 段频谱可视化与页内音量调节。
   - **画廊**（`app_gallery.c`）：基于 `120×160` 查找表加速的 RGB565 `lv_canvas`，内置 8 种程序化视觉作品（极光波、融球、日落网格、星空、代码雨、余烬火焰、曼德博分形、彩条），支持**双击 `OK` 全屏切换**（`240×320`）。
   - **秒表**（`app_stopwatch.c`）：微秒级精度 `esp_timer` 计时器（`MM:SS.d`），支持开始/暂停、最多 4 组计次及可滚动计次列表。
-  - **倒计时**（`app_countdown.c`）：预设专注倒计时（`1m–25m`），带圆弧进度环与 ES8311 闹铃提示音。
+  - **倒计时**（`app_countdown.c`）：11 档预设专注倒计时（`1m–60m`）加自定义 `MM:SS` 输入，带圆弧进度环与 ES8311 闹铃提示音。
   - **骰子**（`app_dice.c`）：可视化六面点数骰子 + 多面骰投掷器（`d4`–`d100`，`1–4` 颗），带投掷动画与历史记录。
   - **弹球**（`app_pong.c`）：低延迟街机弹球对战 CPU（长按 `UP`/`DOWN` 控制球拍，先得 7 分获胜）。
   - **动态口令（TOTP 2FA）**（`app_totp.c`、`totp_store.c`）：RFC 6238 SHA-1 6/8 位动态验证码生成器，密钥持久化存储于 `user_nvs`（支持通过 BLE 写入 Base32 密钥）并附带 30 s 倒计时条。
   - **桌宠**（`app_pets.c`）：第 4 阶段**迷迭香（`391_rosmon`）**虚拟桌面宠物，包含 62 帧预渲染 Spine 3.8 Q 版精灵动作（`Relax`、`Interact`、`Move`、`Sit`、`Sleep`）、饥饿/口渴/心情/精力/信赖值养成、NVS 存档持久化、本地化 PRTS Wiki 语音台词及 BLE 宠物信标广播。
   - **动态展示（Showcase）**（`app_showcase.c`）：全屏 `240×320` 2× SSAA 双分辨率层级（Dual-LOD）迷迭香动态立绘（`2025#sale#4` — *《轻盈一梦》*），结合静止 Bayer 有序抖动纹理平滑、`~22.7 FPS` 时间子帧插值、流式双线性缩放（`Full` / `Mid` / `Focus` / `Close`）、无遮挡双页 PRTS 档案卡片（`1/2` & `2/2`）及 7 月 6 日生日提示。
+  - **档案文献（Documents）**（`app_documents.c`、`doc_rosmon_data.c`）：迷迭香 PRTS Wiki 档案故事阅读器，收录基础履历、临床诊断分析、档案资料一至四、晋升资料及模组《“记事”》共 8 篇记录，支持三语阅读与手动/自动滚屏。
   - **系统**（`app_system.c`）：4 张可滚动遥测与诊断卡片（性能与内存、CW2017 电池、实时 GPIO0 按键 ADC 监控、渲染基准测试）。
-  - **设置与上位机 BLE**（`app_settings.c`、`net_service.c`、`bt_service.c`、`host/`）：基于 128 KB `user_nvs` 的持久化配置，涵盖屏幕亮度、音量、深色/浅色主题、强调色、表盘主题、`24h`/`12h` 时间制式、界面语言（`English` / `简体中文` / `日本語`，使用 **Sarasa Gothic** 字体渲染）、Sysmon 浮层开关、时间、日期、`UTC+/-` 时区、夏令时（`+1h`）、自动/手动 NTP 校时、Wi-Fi STA + NimBLE BLE 5.0 共存及设备 SN HMAC-SHA256 认证（配套 [`host/reliquary_bt.py`](host/reliquary_bt.py) 命令行工具与 [`host/reliquary_web_bt.html`](host/reliquary_web_bt.html) Web Bluetooth 网页伴侣，详见 [`host/README.md`](host/README.md)）、自动暗屏、不截断文本的扩展关于页卡片（`v0.5.0`）以及恢复默认设置。
+  - **设置与上位机 BLE**（`app_settings.c`、`net_service.c`、`bt_service.c`、`host/`）：基于 128 KB `user_nvs` 的持久化配置，涵盖屏幕亮度、音量、深色/浅色主题、强调色、表盘主题、`24h`/`12h` 时间制式、界面语言（`English` / `简体中文` / `日本語`，使用 **Sarasa Gothic** 字体渲染）、Sysmon 浮层开关、时间、日期、`UTC+/-` 时区、夏令时（`+1h`）、自动/手动 NTP 校时、Wi-Fi STA + NimBLE BLE 5.0 共存及设备 SN HMAC-SHA256 认证（配套 [`host/reliquary_bt.py`](host/reliquary_bt.py) 命令行工具与 [`host/reliquary_web_bt.html`](host/reliquary_web_bt.html) Web Bluetooth 网页伴侣，详见 [`host/README.md`](host/README.md)）、自动暗屏、不截断文本的扩展关于页卡片（`v0.6.0`）以及恢复默认设置。
 
 ## 按键操作
 
@@ -48,7 +49,7 @@
 | 视图 | `UP` / `DOWN` | `OK` 单击 | `OK` 双击 | `OK` 长按（500 ms） |
 | --- | --- | --- | --- | --- |
 | 主屏幕 | 在 4 个主屏子页面间切换 | 打开应用菜单 | 跳转回表盘（第 1 页） | — |
-| 应用菜单 | 在 13 个应用间滚动选择 | 启动选中应用 | — | 返回主屏幕 |
+| 应用菜单 | 在 14 个应用间滚动选择 | 启动选中应用 | — | 返回主屏幕 |
 | 应用内 | 应用内导航 / 数值调节 | 主操作 / 确认 | 次操作（部分应用支持） | 返回应用菜单 |
 
 ## 硬件概览

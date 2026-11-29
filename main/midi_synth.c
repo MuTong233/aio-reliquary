@@ -589,20 +589,16 @@ size_t midi_synth_render(midi_synth_t *s, int16_t *out_pcm, size_t frames,
                 const uint32_t delta_ticks = (next_t > s->cur_tick) ? (next_t - s->cur_tick) : 0U;
                 s->cur_tick = next_t;
                 const uint64_t add_q16 = (uint64_t)delta_ticks * (uint64_t)s->samples_per_tick_q16;
-                if (add_q16 > (uint64_t)UINT32_MAX - (uint64_t)s->samples_until_tick_q16) {
-                    s->samples_until_tick_q16 = UINT32_MAX;
-                } else {
-                    s->samples_until_tick_q16 += (uint32_t)add_q16;
-                }
+                s->samples_until_tick_q16 += add_q16;
             }
         }
 
         size_t chunk = frames - done;
         if (chunk > MIDI_SYNTH_ENV_STEP) chunk = MIDI_SYNTH_ENV_STEP;
         if (!s->tracks_done) {
-            const uint32_t whole = s->samples_until_tick_q16 >> 16;
-            if (whole > 0U && whole < chunk) chunk = whole;
-            if (whole == 0U) chunk = 1U;
+            const uint64_t whole = s->samples_until_tick_q16 >> 16;
+            if (whole > 0ULL && whole < (uint64_t)chunk) chunk = (size_t)whole;
+            if (whole == 0ULL) chunk = 1U;
         }
 
         render_subblock(s, out_pcm + done, chunk);
@@ -614,11 +610,11 @@ size_t midi_synth_render(midi_synth_t *s, int16_t *out_pcm, size_t frames,
         }
 
         if (!s->tracks_done) {
-            const uint32_t sub_q16 = (uint32_t)(chunk << 16);
+            const uint64_t sub_q16 = (uint64_t)chunk << 16;
             if (s->samples_until_tick_q16 >= sub_q16) {
                 s->samples_until_tick_q16 -= sub_q16;
             } else {
-                s->samples_until_tick_q16 = 0U;
+                s->samples_until_tick_q16 = 0ULL;
             }
         }
 

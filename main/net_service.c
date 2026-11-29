@@ -269,11 +269,16 @@ void net_service_set_wifi_enabled(bool enabled) {
             (void)esp_wifi_stop();
             s_wifi_started = false;
         }
+        if (s_wifi_inited) {
+            (void)esp_wifi_deinit();
+            s_wifi_inited = false;
+        }
         s_wifi_state = NET_WIFI_OFF;
         memset(s_ipv4, 0, sizeof(s_ipv4));
         snprintf(s_ip_str, sizeof(s_ip_str), "--");
         unlock_net();
-        ESP_LOGI(TAG, "Wi-Fi disabled");
+        ESP_LOGI(TAG, "Wi-Fi disabled & deinitialized (free_heap=%lu B)",
+                 (unsigned long)esp_get_free_heap_size());
         return;
     }
 

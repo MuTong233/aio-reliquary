@@ -32,6 +32,7 @@ extern const ui_app_desc_t g_app_pong;
 extern const ui_app_desc_t g_app_totp;
 extern const ui_app_desc_t g_app_pets;
 extern const ui_app_desc_t g_app_showcase;
+extern const ui_app_desc_t g_app_documents;
 extern const ui_app_desc_t g_app_system;
 extern const ui_app_desc_t g_app_settings;
 
@@ -57,6 +58,7 @@ void ui_shell_open_app(int app_idx);
 void ui_shell_go_back(void);
 void ui_shell_reload_view(void);
 void ui_shell_set_status_title(const char *text);
+void ui_shell_refresh_status(void);
 void ui_shell_set_footer_hint(const char *text);
 void ui_shell_set_rec_indicator(bool active);
 void ui_shell_set_fullscreen(bool enabled);

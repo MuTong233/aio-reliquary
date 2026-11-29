@@ -60,7 +60,7 @@ typedef struct midi_synth_t {
 
     uint32_t cur_tick;
     uint32_t samples_per_tick_q16;
-    uint32_t samples_until_tick_q16;
+    uint64_t samples_until_tick_q16;
     uint64_t rendered_frames;
     uint32_t voice_seq;
     uint32_t tail_frames;

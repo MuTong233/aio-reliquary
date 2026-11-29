@@ -1,8 +1,10 @@
 #include "ui_app.h"
 #include "ui_theme.h"
+#include "adpcm.h"
 #include "app_settings.h"
 #include "bsp_audio.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -16,7 +18,11 @@ static const char *TAG = "app_recorder";
 
 #define AUDIO_SAMPLE_HZ       16000U
 #define AUDIO_CHUNK_SAMPLES   512U
-#define AUDIO_REC_SAMPLES     ((AUDIO_SAMPLE_HZ * 5U) / 2U)
+#define AUDIO_REC_SAMPLES     (AUDIO_SAMPLE_HZ * 4U) /* 4.0s @ 16kHz = 64000 samples = 32 KB ADPCM */
+#define REC_BLOCK_BYTES       4096U
+#define REC_BLOCK_SAMPLES     (REC_BLOCK_BYTES * 2U) /* 8192 samples per 4 KB block */
+#define REC_MAX_BLOCKS        8U
+#define REC_MIN_FREE_HEAP     16384U
 #define AUDIO_STOP_MS         1500U
 #define VU_BAR_COUNT          12
 
@@ -44,6 +50,12 @@ typedef struct {
     bool recording;
 } rec_ui_state_t;
 
+typedef struct {
+    uint8_t *data;
+    adpcm_state_t init_st;
+    uint16_t samples;
+} rec_block_t;
+
 static const int16_t SINE_LUT[64] = {
         0,   588,  1170,  1741,  2296,  2828,  3333,  3806,
      4242,  4638,  4988,  5291,  5543,  5741,  5884,  5971,
@@ -70,7 +82,8 @@ static SemaphoreHandle_t s_stopped;
 static volatile bool s_cancel;
 static volatile bool s_stop_rec;
 
-static int16_t *s_clip_buf = NULL;
+static rec_block_t s_blocks[REC_MAX_BLOCKS];
+static size_t s_block_count = 0;
 static size_t s_clip_samples = 0;
 
 static rec_action_t s_sel_act = ACT_REC;
@@ -83,6 +96,16 @@ static lv_obj_t *s_bars[VU_BAR_COUNT];
 static lv_obj_t *s_pills[ACT_COUNT];
 static lv_obj_t *s_pill_lbls[ACT_COUNT];
 static lv_timer_t *s_ui_timer;
+
+static void free_clip_blocks(void) {
+    for (size_t i = 0; i < REC_MAX_BLOCKS; i++) {
+        free(s_blocks[i].data);
+        s_blocks[i].data = NULL;
+        s_blocks[i].samples = 0U;
+    }
+    s_block_count = 0U;
+    s_clip_samples = 0U;
+}
 
 static void set_ui_state(const char *status, const char *detail,
                          uint8_t pct, uint32_t color, bool busy, bool recording) {
@@ -111,7 +134,7 @@ static void play_chime_worker(void) {
 
     int16_t *buf = malloc(AUDIO_CHUNK_SAMPLES * sizeof(int16_t));
     if (!buf) {
-        set_ui_state("NO MEMORY", "Alloc failed", 0, 0xDC2626, false, false);
+        set_ui_state("NO MEMORY", "1 KB", 0, 0xDC2626, false, false);
         return;
     }
 
@@ -170,29 +193,55 @@ static void record_worker(void) {
         return;
     }
 
+    free_clip_blocks();
     s_stop_rec = false;
-    set_ui_state(i18n_str(STR_REC_RECORDING), "0.0s / 2.5s", 0, 0xDC2626, true, true);
+    set_ui_state(i18n_str(STR_REC_RECORDING), "0.0s / 4.0s", 0, 0xDC2626, true, true);
     if (bsp_audio_set_format(AUDIO_SAMPLE_HZ, 16, 1) != ESP_OK) {
         set_ui_state("FORMAT ERR", "16kHz / 16b", 0, 0xDC2626, false, false);
         return;
     }
 
-    if (!s_clip_buf) {
-        s_clip_buf = malloc(AUDIO_REC_SAMPLES * sizeof(int16_t));
-        if (!s_clip_buf) {
-            ESP_LOGE(TAG, "Failed to allocate 80KB record buffer");
-            s_clip_samples = 0;
-            set_ui_state("NO MEMORY", "80 KB", 0, 0xDC2626, false, false);
-            return;
-        }
+    int16_t *chunk = malloc(AUDIO_CHUNK_SAMPLES * sizeof(int16_t));
+    if (!chunk) {
+        ESP_LOGE(TAG, "Failed to allocate 1KB chunk buffer");
+        set_ui_state("NO MEMORY", "1 KB", 0, 0xDC2626, false, false);
+        return;
     }
-    s_clip_samples = 0;
 
-    size_t got = 0;
-    while (got < AUDIO_REC_SAMPLES && !s_cancel && !s_stop_rec) {
+    adpcm_state_t enc_st;
+    adpcm_state_init(&enc_st);
+
+    size_t got = 0U;
+    size_t blk_idx = 0U;
+    while (got < AUDIO_REC_SAMPLES && blk_idx < REC_MAX_BLOCKS && !s_cancel && !s_stop_rec) {
+        if (s_blocks[blk_idx].data == NULL) {
+            if (blk_idx > 0U && esp_get_free_heap_size() < (REC_MIN_FREE_HEAP + REC_BLOCK_BYTES)) {
+                ESP_LOGW(TAG, "Stopping recording early at %zu B ADPCM to preserve heap",
+                         blk_idx * REC_BLOCK_BYTES);
+                break;
+            }
+            s_blocks[blk_idx].data = malloc(REC_BLOCK_BYTES);
+            if (!s_blocks[blk_idx].data) {
+                if (blk_idx == 0U) {
+                    free(chunk);
+                    ESP_LOGE(TAG, "Failed to allocate initial 4KB ADPCM block");
+                    set_ui_state("NO MEMORY", "4 KB", 0, 0xDC2626, false, false);
+                    return;
+                }
+                ESP_LOGW(TAG, "ADPCM block %zu alloc failed, keeping partial clip", blk_idx);
+                break;
+            }
+            s_blocks[blk_idx].init_st = enc_st;
+            s_blocks[blk_idx].samples = 0U;
+        }
+
         size_t n = AUDIO_REC_SAMPLES - got;
+        const size_t blk_rem = REC_BLOCK_SAMPLES - s_blocks[blk_idx].samples;
+        if (n > blk_rem) n = blk_rem;
         if (n > AUDIO_CHUNK_SAMPLES) n = AUDIO_CHUNK_SAMPLES;
-        if (bsp_audio_read(s_clip_buf + got, n * sizeof(int16_t)) != ESP_OK) {
+
+        if (bsp_audio_read(chunk, n * sizeof(int16_t)) != ESP_OK) {
+            free(chunk);
             if (!s_cancel) {
                 set_ui_state("REC FAIL", "I2S RX", 0, 0xDC2626, false, false);
             }
@@ -201,10 +250,21 @@ static void record_worker(void) {
 
         int32_t peak = 0;
         for (size_t i = 0; i < n; i++) {
-            int32_t v = s_clip_buf[got + i];
+            int32_t v = chunk[i];
             if (v < 0) v = -v;
             if (v > peak) peak = v;
         }
+
+        const size_t byte_off = s_blocks[blk_idx].samples / 2U;
+        (void)adpcm_encode_block(chunk, n, s_blocks[blk_idx].data + byte_off, &enc_st);
+        s_blocks[blk_idx].samples = (uint16_t)(s_blocks[blk_idx].samples + n);
+        s_block_count = blk_idx + 1U;
+        got += n;
+
+        if (s_blocks[blk_idx].samples >= REC_BLOCK_SAMPLES) {
+            blk_idx++;
+        }
+
         uint32_t pct = (uint32_t)((peak * 100) / 32767);
         if (pct > 100U) pct = 100U;
 
@@ -212,21 +272,22 @@ static void record_worker(void) {
         if (pct >= 80U) color = 0xEF4444;
         else if (pct >= 50U) color = 0xF59E0B;
 
-        got += n;
         const uint32_t tenths = (uint32_t)((got * 10U) / AUDIO_SAMPLE_HZ);
         char detail[32];
-        snprintf(detail, sizeof(detail), "%lu.%lus / 2.5s",
+        snprintf(detail, sizeof(detail), "%lu.%lus / 4.0s",
                  (unsigned long)(tenths / 10U), (unsigned long)(tenths % 10U));
         set_ui_state(i18n_str(STR_REC_RECORDING), detail, (uint8_t)pct, color, true, true);
     }
 
+    free(chunk);
     if (s_cancel) return;
 
     s_clip_samples = got;
     const uint32_t tenths = (uint32_t)((got * 10U) / AUDIO_SAMPLE_HZ);
     char detail[32];
-    snprintf(detail, sizeof(detail), "%lu.%lus",
-             (unsigned long)(tenths / 10U), (unsigned long)(tenths % 10U));
+    snprintf(detail, sizeof(detail), "%lu.%lus · %uKB",
+             (unsigned long)(tenths / 10U), (unsigned long)(tenths % 10U),
+             (unsigned)((got / 2U + 1023U) / 1024U));
     set_ui_state(i18n_str(STR_REC_SAVED), detail, 0, 0x22C55E, false, false);
 }
 
@@ -235,7 +296,7 @@ static void play_clip_worker(void) {
         set_ui_state(i18n_str(STR_REC_AUDIO_NA), i18n_str(STR_REC_NO_DEVICE), 0, 0xDC2626, false, false);
         return;
     }
-    if (!s_clip_buf || s_clip_samples == 0) {
+    if (s_block_count == 0U || s_clip_samples == 0U) {
         set_ui_state(i18n_str(STR_REC_EMPTY), i18n_str(STR_REC_RECORD_FIRST), 0, 0xD97706, false, false);
         return;
     }
@@ -247,31 +308,49 @@ static void play_clip_worker(void) {
     }
     bsp_audio_set_volume(app_settings_get()->volume_pct);
 
-    size_t played = 0;
-    while (played < s_clip_samples && !s_cancel) {
-        size_t n = s_clip_samples - played;
-        if (n > AUDIO_CHUNK_SAMPLES) n = AUDIO_CHUNK_SAMPLES;
-        if (bsp_audio_write(s_clip_buf + played, n * sizeof(int16_t)) != ESP_OK) {
-            set_ui_state("PLAY FAIL", "I2S TX", 0, 0xDC2626, false, false);
-            return;
-        }
-
-        int32_t peak = 0;
-        for (size_t i = 0; i < n; i++) {
-            int32_t v = s_clip_buf[played + i];
-            if (v < 0) v = -v;
-            if (v > peak) peak = v;
-        }
-        uint32_t vu = (uint32_t)((peak * 100) / 32767);
-        if (vu > 100U) vu = 100U;
-
-        played += n;
-        const uint8_t prog = (uint8_t)((played * 100U) / s_clip_samples);
-        char detail[32];
-        snprintf(detail, sizeof(detail), "%u%%", (unsigned)prog);
-        set_ui_state(i18n_str(STR_REC_PLAYING), detail, (uint8_t)vu, app_settings_accent_hex(), true, false);
+    int16_t *chunk = malloc(AUDIO_CHUNK_SAMPLES * sizeof(int16_t));
+    if (!chunk) {
+        set_ui_state("NO MEMORY", "1 KB", 0, 0xDC2626, false, false);
+        return;
     }
 
+    size_t played = 0U;
+    for (size_t b = 0; b < s_block_count && !s_cancel; b++) {
+        const rec_block_t *blk = &s_blocks[b];
+        if (!blk->data || blk->samples == 0U) continue;
+        adpcm_state_t dec_st = blk->init_st;
+        size_t pos = 0U;
+
+        while (pos < blk->samples && !s_cancel) {
+            size_t n = blk->samples - pos;
+            if (n > AUDIO_CHUNK_SAMPLES) n = AUDIO_CHUNK_SAMPLES;
+            adpcm_decode_block(blk->data + (pos / 2U), n, chunk, &dec_st);
+
+            if (bsp_audio_write(chunk, n * sizeof(int16_t)) != ESP_OK) {
+                free(chunk);
+                set_ui_state("PLAY FAIL", "I2S TX", 0, 0xDC2626, false, false);
+                return;
+            }
+
+            int32_t peak = 0;
+            for (size_t i = 0; i < n; i++) {
+                int32_t v = chunk[i];
+                if (v < 0) v = -v;
+                if (v > peak) peak = v;
+            }
+            uint32_t vu = (uint32_t)((peak * 100) / 32767);
+            if (vu > 100U) vu = 100U;
+
+            pos += n;
+            played += n;
+            const uint8_t prog = (uint8_t)((played * 100U) / s_clip_samples);
+            char detail[32];
+            snprintf(detail, sizeof(detail), "%u%%", (unsigned)prog);
+            set_ui_state(i18n_str(STR_REC_PLAYING), detail, (uint8_t)vu, app_settings_accent_hex(), true, false);
+        }
+    }
+
+    free(chunk);
     if (!s_cancel) {
         const uint32_t tenths = (uint32_t)((s_clip_samples * 10U) / AUDIO_SAMPLE_HZ);
         char detail[32];
@@ -369,8 +448,8 @@ static void recorder_enter(lv_obj_t *viewport) {
                      0, 0xDC2626, false, false);
     }
 
-    lv_obj_t *vu_card = ui_create_card(viewport, 206, 114, 14, 12);
-    lv_obj_align(vu_card, LV_ALIGN_TOP_MID, 0, 10);
+    lv_obj_t *vu_card = ui_create_card(viewport, 206, 118, 14, 12);
+    lv_obj_align(vu_card, LV_ALIGN_TOP_MID, 0, 12);
 
     s_status_lbl = lv_label_create(vu_card);
     lv_obj_set_style_text_font(s_status_lbl, &font_sarasa_18, 0);
@@ -406,8 +485,8 @@ static void recorder_enter(lv_obj_t *viewport) {
     for (int i = 0; i < ACT_COUNT; i++) {
         const int col = i % 2;
         const int row = i / 2;
-        lv_obj_t *pill = ui_create_card(viewport, 99, 38, 10, 0);
-        lv_obj_set_pos(pill, 17 + col * 107, 134 + row * 44);
+        lv_obj_t *pill = ui_create_card(viewport, 99, 40, 10, 0);
+        lv_obj_set_pos(pill, 17 + col * 107, 142 + row * 48);
         lv_obj_t *lbl = lv_label_create(pill);
         lv_label_set_text(lbl, labels[i]);
         lv_obj_set_style_text_font(lbl, &font_sarasa_14, 0);
@@ -423,7 +502,7 @@ static void recorder_enter(lv_obj_t *viewport) {
     if (ui_is_audio_ready()) {
         s_cancel = false;
         s_stopped = xSemaphoreCreateBinary();
-        if (!s_stopped || xTaskCreate(audio_worker, "rec_ui", 4096, NULL, 4, &s_task) != pdPASS) {
+        if (!s_stopped || xTaskCreate(audio_worker, "rec_ui", 3072, NULL, 4, &s_task) != pdPASS) {
             if (s_stopped) {
                 vSemaphoreDelete(s_stopped);
                 s_stopped = NULL;
@@ -458,11 +537,7 @@ static void recorder_exit(void) {
         s_stopped = NULL;
     }
 
-    if (s_clip_buf) {
-        free(s_clip_buf);
-        s_clip_buf = NULL;
-        s_clip_samples = 0;
-    }
+    free_clip_blocks();
 
     ui_shell_set_rec_indicator(false);
     s_status_lbl = NULL;

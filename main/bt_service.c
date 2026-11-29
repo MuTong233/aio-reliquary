@@ -588,12 +588,29 @@ void bt_service_set_enabled(bool enabled) {
                 (void)ble_gap_terminate(s_conn_handle, BLE_ERR_REM_USER_CONN_TERM);
             }
         }
+        if (s_stack_inited) {
+            const int rc = nimble_port_stop();
+            if (rc == 0) {
+                vTaskDelay(pdMS_TO_TICKS(10));
+                const esp_err_t derr = nimble_port_deinit();
+                if (derr != ESP_OK) {
+                    ESP_LOGW(TAG, "nimble_port_deinit failed: %s", esp_err_to_name(derr));
+                }
+            } else {
+                ESP_LOGW(TAG, "nimble_port_stop failed: rc=%d", rc);
+            }
+            s_stack_inited = false;
+            s_synced = false;
+            s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+            s_resp_val_handle = 0U;
+        }
         s_authed = false;
         s_nonce_valid = false;
         lock_bt();
         s_state = BT_STATE_OFF;
         unlock_bt();
-        ESP_LOGI(TAG, "BLE disabled");
+        ESP_LOGI(TAG, "BLE disabled & deinitialized (free_heap=%lu B)",
+                 (unsigned long)esp_get_free_heap_size());
         return;
     }
 
