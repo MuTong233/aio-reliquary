@@ -14,6 +14,7 @@
 #include "lvgl.h"
 #include "net_service.h"
 #include "pet_storage.h"
+#include "profile_store.h"
 #include "rtc_clock.h"
 #include "totp_store.h"
 #include "ui_app.h"
@@ -90,6 +91,7 @@ void app_main(void) {
     rtc_clock_init();
     pet_storage_init_and_load();
     totp_store_init();
+    profile_store_init();
 
     esp_err_t i2c_err = bsp_i2c_init();
     if (i2c_err == ESP_OK) {

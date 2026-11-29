@@ -36,6 +36,7 @@ typedef enum {
     PET_VOICE_THIRSTY,
     PET_VOICE_TIRED,
     PET_VOICE_SLEEPING,
+    PET_VOICE_COUNT,
 } pet_voice_id_t;
 
 typedef struct {

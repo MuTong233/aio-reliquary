@@ -2,6 +2,7 @@
 #include "app_settings.h"
 #include "battery_service.h"
 #include "bt_proto.h"
+#include "character_pack.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -17,6 +18,7 @@
 #include "nimble/nimble_port_freertos.h"
 #include "pet_core.h"
 #include "pet_storage.h"
+#include "profile_store.h"
 #include "rtc_clock.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -105,6 +107,23 @@ static void send_resp(uint16_t conn_handle, uint8_t opcode, uint8_t status,
             (void)ble_gatts_notify_custom(conn_handle, s_resp_val_handle, om);
         }
     }
+}
+
+static void build_profile_resp_buf(uint8_t *out, size_t max_out, size_t *out_len) {
+    user_profile_t up;
+    profile_store_copy(&up);
+    bt_profile_cmd_t resp = {
+        .flags = 0U,
+        .mood_id = up.mood_id,
+        .home3_style = up.home3_style,
+        .show_contact = up.show_contact,
+    };
+    snprintf(resp.name, sizeof(resp.name), "%s", up.name);
+    snprintf(resp.title, sizeof(resp.title), "%s", up.title);
+    snprintf(resp.contact, sizeof(resp.contact), "%s", up.contact);
+    snprintf(resp.mood_note, sizeof(resp.mood_note), "%s", up.mood_note);
+    snprintf(resp.char_id, sizeof(resp.char_id), "%s", character_active()->id);
+    *out_len = bt_proto_build_profile_resp(&resp, out, max_out);
 }
 
 static void handle_cmd_write(uint16_t conn_handle, const uint8_t *buf, size_t len) {
@@ -294,7 +313,7 @@ static void handle_cmd_write(uint16_t conn_handle, const uint8_t *buf, size_t le
             pet_storage_save();
         }
         const uint8_t pl[7] = {
-            1U, /* Rosmontis */
+            character_active()->numeric_id,
             pet ? pet->hunger : 0U,
             pet ? pet->thirst : 0U,
             pet ? pet->mood : 0U,
@@ -310,6 +329,39 @@ static void handle_cmd_write(uint16_t conn_handle, const uint8_t *buf, size_t le
         net_service_clear_credentials();
         send_resp(conn_handle, opcode, BT_STATUS_OK, NULL, 0U);
         return;
+
+    case BT_CMD_GET_PROFILE: {
+        uint8_t pbuf[160];
+        size_t p_out_len = 0U;
+        build_profile_resp_buf(pbuf, sizeof(pbuf), &p_out_len);
+        send_resp(conn_handle, opcode, BT_STATUS_OK, pbuf, p_out_len);
+        return;
+    }
+
+    case BT_CMD_SET_PROFILE: {
+        bt_profile_cmd_t cmd;
+        if (!bt_proto_parse_profile_set(payload, plen, &cmd)) {
+            send_resp(conn_handle, opcode, BT_STATUS_ERR_LEN, NULL, 0U);
+            return;
+        }
+        user_profile_t up = {
+            .mood_id = cmd.mood_id,
+            .home3_style = cmd.home3_style,
+            .show_contact = cmd.show_contact,
+        };
+        snprintf(up.name, sizeof(up.name), "%s", cmd.name);
+        snprintf(up.title, sizeof(up.title), "%s", cmd.title);
+        snprintf(up.contact, sizeof(up.contact), "%s", cmd.contact);
+        snprintf(up.mood_note, sizeof(up.mood_note), "%s", cmd.mood_note);
+        profile_store_apply_fields(cmd.flags, &up);
+        profile_store_save();
+
+        uint8_t pbuf[160];
+        size_t p_out_len = 0U;
+        build_profile_resp_buf(pbuf, sizeof(pbuf), &p_out_len);
+        send_resp(conn_handle, opcode, BT_STATUS_OK, pbuf, p_out_len);
+        return;
+    }
 
     default:
         send_resp(conn_handle, opcode, BT_STATUS_ERR_UNKNOWN_CMD, NULL, 0U);
@@ -410,7 +462,8 @@ static void set_adv_data(void) {
     const pet_state_t *pet = pet_storage_state();
     uint8_t beacon[10];
     const size_t blen = bt_proto_build_pet_beacon(
-        1U, pet ? pet->mood : 0U, pet ? pet->trust : 0U, s_factory_mac, beacon);
+        character_active()->numeric_id,
+        pet ? pet->mood : 0U, pet ? pet->trust : 0U, s_factory_mac, beacon);
     fields.mfg_data = beacon;
     fields.mfg_data_len = (uint8_t)blen;
 

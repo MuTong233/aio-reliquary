@@ -1,0 +1,42 @@
+#include "character_pack.h"
+#include "doc_rosmon_data.h"
+
+const character_pack_t g_char_pack_rosmon = {
+    .numeric_id = 1U,
+    .id = "char_391_rosmon",
+    .code = "RE45",
+    .franchise = "Arknights",
+    .name_id = STR_PET_ROSMON,
+    .skin_name_id = STR_SC_SKIN_NAME,
+    .skin_series_id = STR_SC_SKIN_SERIES,
+    .profile_id = STR_SC_PROFILE,
+    .quote_id = STR_SC_QUOTE,
+    .bday_month = 7U,
+    .bday_day = 6U,
+    .accent_hex = 0x8B5CF6U,
+    .pet_voices = {
+        [PET_VOICE_NONE]      = STR_PET_V_GREET,
+        [PET_VOICE_GREET]     = STR_PET_V_GREET,
+        [PET_VOICE_TAP_SHY]   = STR_PET_V_TAP_SHY,
+        [PET_VOICE_TAP_TRUST] = STR_PET_V_TAP_TRUST,
+        [PET_VOICE_MEOW]      = STR_PET_V_MEOW,
+        [PET_VOICE_IDLE_HUG]  = STR_PET_V_IDLE_HUG,
+        [PET_VOICE_NOTES]     = STR_PET_V_NOTES,
+        [PET_VOICE_WEIRDO]    = STR_PET_V_WEIRDO,
+        [PET_VOICE_FEED]      = STR_PET_V_FEED,
+        [PET_VOICE_DRINK]     = STR_PET_V_DRINK,
+        [PET_VOICE_HUNGRY]    = STR_PET_V_HUNGRY,
+        [PET_VOICE_THIRSTY]   = STR_PET_V_THIRSTY,
+        [PET_VOICE_TIRED]     = STR_PET_V_TIRED,
+        [PET_VOICE_SLEEPING]  = STR_PET_V_SLEEPING,
+    },
+    .docs = g_rosmon_docs,
+    .doc_count = DOC_ROSMON_COUNT,
+    .combat = {
+        .base_hp = 1944U,
+        .base_atk = 688U,
+        .base_def = 245U,
+        .speed = 72U,
+        .skill_name = "As You Wish",
+    },
+};

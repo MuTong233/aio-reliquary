@@ -9,9 +9,13 @@ idf_component_register(
          "time_fmt.c"
          "totp_core.c"
          "totp_store.c"
+         "profile_store.c"
          "bt_proto.c"
+         "bt_link_proto.c"
          "net_service.c"
          "bt_service.c"
+         "characters/char_rosmon.c"
+         "characters/character_registry.c"
          "midi_piano_bank.c"
          "midi_tracks.c"
          "midi_synth.c"
@@ -37,6 +41,7 @@ idf_component_register(
          "ui/app_pets.c"
          "ui/app_showcase.c"
          "ui/app_documents.c"
+         "ui/app_mood.c"
          "ui/app_system.c"
          "ui/app_settings.c"
          "fonts/font_sarasa_14.c"
@@ -44,7 +49,7 @@ idf_component_register(
          "fonts/font_sarasa_28.c"
          "fonts/font_sarasa_48.c"
          "fonts/font_sarasa_64.c"
-    INCLUDE_DIRS "." "fonts" "ui"
+    INCLUDE_DIRS "." "characters" "fonts" "ui"
     REQUIRES bsp lvgl
     PRIV_REQUIRES bt esp_app_format esp_coex esp_event esp_hw_support esp_netif esp_partition esp_system esp_timer esp_wifi freertos log lwip nvs_flash spi_flash
 )

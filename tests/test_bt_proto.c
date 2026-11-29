@@ -126,6 +126,23 @@ static void test_totp_and_status_builders(void) {
     uint8_t beacon[10];
     assert(bt_proto_build_pet_beacon(1, 99, 41, mac, beacon) == 10U);
     assert(beacon[2] == 'R' && beacon[3] == 'Q' && beacon[8] == 0x51 && beacon[9] == 0x04);
+
+    /* Profile set parse + response build */
+    const uint8_t prof_req[] = {
+        (uint8_t)(BT_PROF_FLAG_NAME | BT_PROF_FLAG_MOOD | BT_PROF_FLAG_STYLE),
+        2U, 1U, 0U,
+        6, 'D', 'o', 'c', 't', 'o', 'r',
+        0,
+        0,
+        0,
+    };
+    bt_profile_cmd_t pcmd;
+    assert(bt_proto_parse_profile_set(prof_req, sizeof(prof_req), &pcmd));
+    assert(pcmd.mood_id == 2U && pcmd.home3_style == 1U && strcmp(pcmd.name, "Doctor") == 0);
+    snprintf(pcmd.char_id, sizeof(pcmd.char_id), "%s", "char_391_rosmon");
+    uint8_t pbuf[160];
+    const size_t plen = bt_proto_build_profile_resp(&pcmd, pbuf, sizeof(pbuf));
+    assert(plen > 20U && pbuf[0] == BT_PROTO_VERSION && pbuf[1] == 2U);
     printf("  totp_and_status_builders: PASS\n");
 }
 

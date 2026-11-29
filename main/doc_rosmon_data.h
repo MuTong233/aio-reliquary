@@ -1,13 +1,11 @@
 #pragma once
 
-#include "i18n.h"
+#include "character_pack.h"
 #include <stddef.h>
 
-typedef struct {
-    str_id_t title_id;
-    str_id_t tag_id;
-    const char *body[LANG_COUNT];
-} rosmon_doc_t;
+typedef character_doc_t rosmon_doc_t;
 
-extern const rosmon_doc_t g_rosmon_docs[];
+#define DOC_ROSMON_COUNT 8U
+
+extern const rosmon_doc_t g_rosmon_docs[DOC_ROSMON_COUNT];
 extern const size_t g_rosmon_doc_count;

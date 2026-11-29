@@ -1,0 +1,15 @@
+menu "AIO Reliquary Character Pack"
+    choice RELIQUARY_CHARACTER_PACK
+        prompt "Active Character Pack"
+        default RELIQUARY_CHAR_ROSMONTIS
+        help
+            Select the active desktop companion / showcase / documents character pack
+            compiled into firmware Flash.
+
+    config RELIQUARY_CHAR_ROSMONTIS
+        bool "Rosmontis (Arknights · RE45)"
+        help
+            Built-in Rosmontis pack: Stage 4 Spine chibi sprites, Weightless Dream
+            Dual-LOD showcase, PRTS archive dossiers, and localized dialogue.
+    endchoice
+endmenu

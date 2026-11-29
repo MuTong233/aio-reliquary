@@ -33,6 +33,7 @@ extern const ui_app_desc_t g_app_totp;
 extern const ui_app_desc_t g_app_pets;
 extern const ui_app_desc_t g_app_showcase;
 extern const ui_app_desc_t g_app_documents;
+extern const ui_app_desc_t g_app_mood;
 extern const ui_app_desc_t g_app_system;
 extern const ui_app_desc_t g_app_settings;
 

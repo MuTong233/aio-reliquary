@@ -16,6 +16,7 @@ static const ui_app_desc_t *const APPS[] = {
     &g_app_pets,
     &g_app_showcase,
     &g_app_documents,
+    &g_app_mood,
     &g_app_system,
     &g_app_settings,
 };
@@ -139,6 +140,8 @@ static void update_selection(bool animate) {
         lv_obj_set_state(s_titles[i], LV_STATE_CHECKED, sel);
         lv_obj_set_state(s_previews[i], LV_STATE_CHECKED, sel);
         lv_obj_set_state(s_chevrons[i], LV_STATE_CHECKED, sel);
+        lv_label_set_long_mode(s_titles[i], sel ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(s_previews[i], sel ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_DOT);
 
         lv_anim_delete(s_cards[i], anim_h_cb);
         if (animate) {
@@ -223,12 +226,16 @@ void ui_menu_enter(lv_obj_t *viewport) {
         lv_obj_align(badge, LV_ALIGN_LEFT_MID, 14, 0);
 
         lv_obj_t *title = lv_label_create(card);
+        lv_obj_set_width(title, 124);
+        lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
         lv_label_set_text(title, i18n_str(APPS[i]->title_id));
         lv_obj_align(title, LV_ALIGN_TOP_LEFT, 54, 6);
         lv_obj_add_style(title, &s_st_title, 0);
         lv_obj_add_style(title, &s_st_title_sel, LV_STATE_CHECKED);
 
         lv_obj_t *prev = lv_label_create(card);
+        lv_obj_set_width(prev, 124);
+        lv_label_set_long_mode(prev, LV_LABEL_LONG_DOT);
         lv_label_set_text(prev, "");
         lv_obj_align(prev, LV_ALIGN_BOTTOM_LEFT, 54, -6);
         lv_obj_add_style(prev, &s_st_prev, 0);

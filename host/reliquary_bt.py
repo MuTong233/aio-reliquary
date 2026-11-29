@@ -49,6 +49,33 @@ CMD_TOTP_LIST = 0x06
 CMD_TOTP_DELETE = 0x07
 CMD_PET_PING = 0x08
 CMD_WIFI_CLEAR = 0x09
+CMD_GET_PROFILE = 0x0A
+CMD_SET_PROFILE = 0x0B
+
+PROF_FLAG_NAME = 1 << 0
+PROF_FLAG_TITLE = 1 << 1
+PROF_FLAG_CONTACT = 1 << 2
+PROF_FLAG_MOOD = 1 << 3
+PROF_FLAG_NOTE = 1 << 4
+PROF_FLAG_STYLE = 1 << 5
+PROF_FLAG_SHOW_CONTACT = 1 << 6
+
+MOOD_NAMES = [
+    "Focused",
+    "Chill",
+    "Happy",
+    "Creative",
+    "Gaming",
+    "Break",
+    "Sleepy",
+    "Busy",
+]
+
+HOME3_STYLES = [
+    "Split",
+    "Card",
+    "Pet",
+]
 
 STATUS_NAMES = {
     0x00: "OK",
@@ -209,6 +236,102 @@ def encode_totp_delete_cmd(index: int) -> bytes:
 
 def encode_pet_ping_cmd(greet_pat: bool = True) -> bytes:
     return bytes([CMD_PET_PING, 0x01 if greet_pat else 0x00])
+
+
+def encode_set_profile_cmd(
+    *,
+    name: str | None = None,
+    title: str | None = None,
+    contact: str | None = None,
+    mood_id: int | None = None,
+    mood_note: str | None = None,
+    home3_style: int | None = None,
+    show_contact: bool | None = None,
+) -> bytes:
+    flags = 0
+    nb = b""
+    tb = b""
+    cb = b""
+    noteb = b""
+    if name is not None:
+        flags |= PROF_FLAG_NAME
+        nb = name.encode("utf-8")[:23]
+    if title is not None:
+        flags |= PROF_FLAG_TITLE
+        tb = title.encode("utf-8")[:23]
+    if contact is not None:
+        flags |= PROF_FLAG_CONTACT
+        cb = contact.encode("utf-8")[:31]
+    if mood_id is not None:
+        if not (0 <= mood_id < len(MOOD_NAMES)):
+            raise ValueError(f"mood_id must be 0..{len(MOOD_NAMES) - 1}")
+        flags |= PROF_FLAG_MOOD
+    if mood_note is not None:
+        flags |= PROF_FLAG_NOTE
+        noteb = mood_note.encode("utf-8")[:31]
+    if home3_style is not None:
+        if not (0 <= home3_style < len(HOME3_STYLES)):
+            raise ValueError(f"home3_style must be 0..{len(HOME3_STYLES) - 1}")
+        flags |= PROF_FLAG_STYLE
+    if show_contact is not None:
+        flags |= PROF_FLAG_SHOW_CONTACT
+
+    return (
+        bytes(
+            [
+                CMD_SET_PROFILE,
+                flags,
+                mood_id or 0,
+                home3_style or 0,
+                1 if show_contact else 0,
+                len(nb),
+            ]
+        )
+        + nb
+        + bytes([len(tb)])
+        + tb
+        + bytes([len(cb)])
+        + cb
+        + bytes([len(noteb)])
+        + noteb
+    )
+
+
+def _read_len_utf8(pl: bytes, pos: int) -> tuple[str, int]:
+    if pos >= len(pl):
+        raise ValueError("Truncated string length in profile payload")
+    slen = pl[pos]
+    pos += 1
+    if pos + slen > len(pl):
+        raise ValueError("Truncated string body in profile payload")
+    return pl[pos : pos + slen].decode("utf-8", "replace"), pos + slen
+
+
+def decode_profile_payload(pl: bytes) -> dict[str, Any]:
+    if len(pl) < 9:
+        raise ValueError(f"Profile payload too short: {len(pl)}")
+    proto_ver, mood_id, home3_style, show_contact = pl[0], pl[1], pl[2], bool(pl[3])
+    pos = 4
+    name, pos = _read_len_utf8(pl, pos)
+    title, pos = _read_len_utf8(pl, pos)
+    contact, pos = _read_len_utf8(pl, pos)
+    mood_note, pos = _read_len_utf8(pl, pos)
+    char_id, pos = _read_len_utf8(pl, pos)
+    mood_name = MOOD_NAMES[mood_id] if mood_id < len(MOOD_NAMES) else f"#{mood_id}"
+    style_name = HOME3_STYLES[home3_style] if home3_style < len(HOME3_STYLES) else f"#{home3_style}"
+    return {
+        "proto": proto_ver,
+        "name": name,
+        "title": title,
+        "contact": contact,
+        "mood_id": mood_id,
+        "mood_name": mood_name,
+        "mood_note": mood_note,
+        "home3_style": home3_style,
+        "home3_style_name": style_name,
+        "show_contact": show_contact,
+        "character_id": char_id,
+    }
 
 
 def decode_status_payload(pl: bytes) -> dict[str, Any]:
@@ -556,6 +679,29 @@ class CliUI:
         else:
             print(f"Pet #{pet_id} ({'Sleeping' if slp else 'Awake'}): H={h} W={w} M={m} E={e} T={t}")
 
+    def show_user_profile(self, prof: dict[str, Any]) -> None:
+        if self.json_mode:
+            print(json.dumps(prof, indent=2))
+            return
+        if self.console:
+            grid = Table.grid(padding=(0, 2))
+            grid.add_column(style="bold cyan")
+            grid.add_column(style="white")
+            grid.add_row("Name", prof["name"])
+            grid.add_row("Title", prof["title"] or "--")
+            grid.add_row("Contact", prof["contact"] or "--")
+            grid.add_row("Mood", f"{prof['mood_id']} · {prof['mood_name']}")
+            grid.add_row("Mood Note", prof["mood_note"] or "(default tagline)")
+            grid.add_row("Home3 Layout", f"{prof['home3_style_name']} (show {'Contact' if prof['show_contact'] else 'Note'})")
+            grid.add_row("Character", prof["character_id"] or "--")
+            self.console.print(Panel(grid, title="[bold cyan]Personal Card & Mood[/bold cyan]", border_style="cyan", box=box.ROUNDED))
+        else:
+            print(
+                f"Name={prof['name']} | Title={prof['title']} | Contact={prof['contact']} | "
+                f"Mood={prof['mood_name']} ({prof['mood_id']}) | Style={prof['home3_style_name']} | "
+                f"Char={prof['character_id']}"
+            )
+
 
 # ---------------------------------------------------------------------------
 # Async BLE Transport
@@ -779,11 +925,11 @@ async def run_interactive(
                 ui.show_status(st, info)
 
                 menu_txt = (
-                    "  [1] Refresh Status          [5] Manage TOTP 2FA Vault\n"
-                    "  [2] Configure Wi-Fi         [6] Rosmontis Pet & Pat\n"
-                    "  [3] Clear Wi-Fi Creds       [7] Scan Nearby Pet Beacons\n"
-                    "  [4] Calibrate Clock & TZ    [8] Forget SN / Switch Device\n"
-                    "  [0] Disconnect & Exit"
+                    "  [1] Refresh Status          [6] Rosmontis Pet & Pat\n"
+                    "  [2] Configure Wi-Fi         [7] Scan Nearby Pet Beacons\n"
+                    "  [3] Clear Wi-Fi Creds       [8] Personal Card & Mood\n"
+                    "  [4] Calibrate Clock & TZ    [9] Forget SN / Switch Device\n"
+                    "  [5] Manage TOTP 2FA Vault   [0] Disconnect & Exit"
                 )
                 print("\n" + menu_txt)
                 choice = ui.ask("Choose action", default="1").strip()
@@ -856,6 +1002,29 @@ async def run_interactive(
                         near = await cli.discover_devices(timeout=3.5)
                     ui.show_scan([{k: v for k, v in e.items() if k != "device"} for e in near])
                 elif choice == "8":
+                    cur = decode_profile_payload(await cli.send_command(client, bytes([CMD_GET_PROFILE])))
+                    ui.show_user_profile(cur)
+                    if ui.confirm("Edit Personal Card or Mood on device?", default=False):
+                        new_name = ui.ask("Owner Name", default=cur["name"])
+                        new_title = ui.ask("Title / Org", default=cur["title"])
+                        new_contact = ui.ask("Contact / Handle", default=cur["contact"])
+                        mood_idx = int(ui.ask(f"Mood (0..{len(MOOD_NAMES) - 1}: {', '.join(f'{i}={n}' for i, n in enumerate(MOOD_NAMES))})", default=str(cur["mood_id"])))
+                        new_note = ui.ask("Custom Mood Note (blank for preset tagline)", default=cur["mood_note"])
+                        style_idx = int(ui.ask("Home3 Layout (0=Split, 1=Card, 2=Pet)", default=str(cur["home3_style"])))
+                        show_c = ui.confirm("Show Contact instead of Mood Note on Home3?", default=bool(cur["show_contact"]))
+                        pkt = encode_set_profile_cmd(
+                            name=new_name,
+                            title=new_title,
+                            contact=new_contact,
+                            mood_id=mood_idx,
+                            mood_note=new_note,
+                            home3_style=style_idx,
+                            show_contact=show_c,
+                        )
+                        updated = decode_profile_payload(await cli.send_command(client, pkt))
+                        ui.show_user_profile(updated)
+                        ui.success("Saved personal card & mood to user_nvs.")
+                elif choice == "9":
                     if ui.confirm(f"Forget saved SN for {dev_name}?", default=False):
                         profiles.forget(dev_name)
                     switch_requested = True
@@ -878,7 +1047,7 @@ async def run_cli(args: argparse.Namespace) -> None:
     device_filter = args.device or os.environ.get("RELIQUARY_DEVICE")
     cli = ReliquaryBleClient(device_filter=device_filter, address=args.addr)
 
-    if args.cmd == "profile":
+    if args.cmd == "profile" and args.action in {"show", "forget"}:
         if args.action == "show":
             data = profiles.load()
             if args.json:
@@ -983,6 +1152,25 @@ async def run_cli(args: argparse.Namespace) -> None:
         elif args.cmd == "pet":
             pl = await cli.send_command(client, encode_pet_ping_cmd(not args.no_pat))
             ui.show_pet(pl)
+        elif args.cmd == "profile":
+            if args.action == "get":
+                pl = await cli.send_command(client, bytes([CMD_GET_PROFILE]))
+                ui.show_user_profile(decode_profile_payload(pl))
+            elif args.action == "set":
+                show_c: bool | None = None
+                if args.show_contact is not None:
+                    show_c = bool(args.show_contact)
+                pkt = encode_set_profile_cmd(
+                    name=args.name,
+                    title=args.title,
+                    contact=args.contact,
+                    mood_id=args.mood,
+                    mood_note=args.note,
+                    home3_style=args.style,
+                    show_contact=show_c,
+                )
+                pl = await cli.send_command(client, pkt)
+                ui.show_user_profile(decode_profile_payload(pl))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1039,9 +1227,16 @@ def build_parser() -> argparse.ArgumentParser:
     pt = sub.add_parser("pet", help="Ping / greet Rosmontis over BLE")
     pt.add_argument("--no-pat", action="store_true")
 
-    pr = sub.add_parser("profile", help="Inspect or forget locally cached device SN profiles")
-    pr.add_argument("action", choices=["show", "forget"])
-    pr.add_argument("target", nargs="?", default=None, help="Optional device name to forget")
+    pr = sub.add_parser("profile", help="Manage local SN cache or get/set device personal info & mood")
+    pr.add_argument("action", choices=["show", "forget", "get", "set"])
+    pr.add_argument("target", nargs="?", default=None, help="Optional device name to forget (for 'forget')")
+    pr.add_argument("--name", help="Owner display name (for 'set')")
+    pr.add_argument("--title", help="Owner title / affiliation (for 'set')")
+    pr.add_argument("--contact", help="Contact / handle (for 'set')")
+    pr.add_argument("--mood", type=int, help=f"Mood ID 0..{len(MOOD_NAMES) - 1} (for 'set')")
+    pr.add_argument("--note", help="Custom mood note (for 'set')")
+    pr.add_argument("--style", type=int, help="Home Page 3 style: 0=Split, 1=Card, 2=Pet (for 'set')")
+    pr.add_argument("--show-contact", type=int, choices=[0, 1], help="Show contact (1) or mood note (0) on Home3")
     return ap
 
 

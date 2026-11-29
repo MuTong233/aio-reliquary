@@ -2,7 +2,7 @@
 
 /* Source: PRTS Wiki (prts.wiki) — 迷迭香 / Rosmontis (RE45 / char_391_rosmon) */
 
-const rosmon_doc_t g_rosmon_docs[] = {
+const rosmon_doc_t g_rosmon_docs[DOC_ROSMON_COUNT] = {
     /* 0: Basic Profile, Physical Exam & Objective Resume */
     {
         .title_id = STR_DOC_T0,

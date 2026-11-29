@@ -3,10 +3,12 @@
 #include "app_settings.h"
 #include "battery_service.h"
 #include "bsp_display.h"
-#include "esp_heap_caps.h"
+#include "character_pack.h"
 #include "i18n.h"
+#include "pet_core.h"
+#include "pet_storage.h"
+#include "profile_store.h"
 #include "rtc_clock.h"
-#include "sys_stats.h"
 #include "time_fmt.h"
 #include <stdio.h>
 #include <string.h>
@@ -57,14 +59,19 @@ static lv_obj_t *s_cal_week_nums[7];
 static lv_obj_t *s_cal_prog_lbl;
 static lv_obj_t *s_cal_prog_fill;
 
-/* Page 2: System Vitals Widget */
-static lv_obj_t *s_cpu_arc;
-static lv_obj_t *s_cpu_val_lbl;
-static lv_obj_t *s_heap_arc;
-static lv_obj_t *s_heap_val_lbl;
-static lv_obj_t *s_vitals_fps_lbl;
-static lv_obj_t *s_vitals_dma_lbl;
-static lv_obj_t *s_vitals_up_lbl;
+/* Page 2: Personal Card, Mood & Companion Pet Status */
+static lv_obj_t *s_p2_name_lbl;
+static lv_obj_t *s_p2_mood_pill;
+static lv_obj_t *s_p2_mood_lbl;
+static lv_obj_t *s_p2_title_lbl;
+static lv_obj_t *s_p2_sub_lbl;
+static lv_obj_t *s_p2_extra_lbl;
+static lv_obj_t *s_p2_pet_name_lbl;
+static lv_obj_t *s_p2_pet_state_lbl;
+static lv_obj_t *s_p2_pet_trust_lbl;
+static lv_obj_t *s_p2_stat_bars[4];
+static lv_obj_t *s_p2_stat_vals[4];
+static int32_t s_p2_bar_w = 80;
 
 /* Page 3: Power & Audio Glance Widget */
 static lv_obj_t *s_bat_arc;
@@ -317,55 +324,100 @@ static void refresh_page1_calendar(const struct tm *t) {
     }
 }
 
-static void refresh_page2_vitals(void) {
-    sys_stats_t st;
-    sys_stats_sample(&st);
-    const uint32_t fps = bsp_lvgl_get_fps();
+static uint32_t p2_mood_tint(uint32_t hex) {
+    const uint32_t r = (hex >> 16) & 0xFFU;
+    const uint32_t g = (hex >> 8) & 0xFFU;
+    const uint32_t b = hex & 0xFFU;
+    if (ui_is_dark()) {
+        return (((r / 5U) + 12U) << 16) | (((g / 5U) + 16U) << 8) | ((b / 5U) + 26U);
+    }
+    return (((r + 255U * 4U) / 5U) << 16) |
+           (((g + 255U * 4U) / 5U) << 8) |
+           ((b + 255U * 4U) / 5U);
+}
 
-    lv_color_t cpu_col = ui_green_color();
-    if (st.cpu_percent >= 80U) cpu_col = ui_red_color();
-    else if (st.cpu_percent >= 50U) cpu_col = ui_amber_color();
+static const char *p2_pet_anim_str(pet_anim_t anim) {
+    static const str_id_t ids[PET_ANIM_COUNT] = {
+        STR_PETS_RELAX, STR_PETS_INTERACT, STR_PETS_MOVE, STR_PETS_SIT, STR_PETS_SLEEP,
+    };
+    return i18n_str(ids[anim < PET_ANIM_COUNT ? anim : 0]);
+}
 
-    if (s_cpu_arc) {
-        lv_arc_set_value(s_cpu_arc, (int32_t)st.cpu_percent);
-        lv_obj_set_style_arc_color(s_cpu_arc, cpu_col, LV_PART_INDICATOR);
+static void refresh_page2_personal_pet(void) {
+    user_profile_t prof;
+    profile_store_copy(&prof);
+    const mood_preset_t *mp = profile_mood_preset(prof.mood_id);
+    const lv_color_t mcol = lv_color_hex(mp->color_hex);
+    const lv_color_t mbg = lv_color_hex(p2_mood_tint(mp->color_hex));
+    const lv_color_t accent = ui_accent_color();
+
+    if (s_p2_name_lbl) {
+        lv_label_set_text(s_p2_name_lbl, prof.name);
     }
-    if (s_cpu_val_lbl) {
-        lv_label_set_text_fmt(s_cpu_val_lbl, "%lu%%", (unsigned long)st.cpu_percent);
-        lv_obj_set_style_text_color(s_cpu_val_lbl, cpu_col, 0);
+    if (s_p2_mood_pill) {
+        lv_obj_set_style_bg_color(s_p2_mood_pill, mbg, 0);
+        lv_obj_set_style_border_color(s_p2_mood_pill, mcol, 0);
+    }
+    if (s_p2_mood_lbl) {
+        lv_label_set_text_fmt(s_p2_mood_lbl, "%s %s", mp->icon, i18n_str(mp->name_id));
+        lv_obj_set_style_text_color(s_p2_mood_lbl, mcol, 0);
+    }
+    if (s_p2_title_lbl) {
+        lv_label_set_text(s_p2_title_lbl, prof.title[0] ? prof.title : "--");
+    }
+    if (s_p2_sub_lbl) {
+        const char *sub = i18n_str(mp->tag_id);
+        if (prof.show_contact && prof.contact[0]) {
+            sub = prof.contact;
+        } else if (prof.mood_note[0]) {
+            sub = prof.mood_note;
+        }
+        lv_label_set_text(s_p2_sub_lbl, sub);
+    }
+    if (s_p2_extra_lbl) {
+        if (prof.show_contact) {
+            const char *note = prof.mood_note[0] ? prof.mood_note : i18n_str(mp->tag_id);
+            lv_label_set_text(s_p2_extra_lbl, note);
+        } else {
+            lv_label_set_text(s_p2_extra_lbl, prof.contact[0] ? prof.contact : "--");
+        }
     }
 
-    const uint32_t total_kb = (uint32_t)(heap_caps_get_total_size(MALLOC_CAP_8BIT) / 1024U);
-    uint32_t used_pct = 0;
-    if (total_kb > 0 && st.free_heap_kb <= total_kb) {
-        used_pct = ((total_kb - st.free_heap_kb) * 100U) / total_kb;
+    const character_pack_t *ch = character_active();
+    const pet_state_t *pet = pet_storage_state();
+    if (s_p2_pet_name_lbl) {
+        lv_label_set_text(s_p2_pet_name_lbl, i18n_str(ch->name_id));
     }
-    if (s_heap_arc) {
-        lv_arc_set_value(s_heap_arc, (int32_t)used_pct);
-        lv_obj_set_style_arc_color(s_heap_arc, ui_accent_color(), LV_PART_INDICATOR);
+    if (s_p2_pet_trust_lbl && pet) {
+        const unsigned t_pct = (unsigned)((pet->trust * 100U) / 200U);
+        lv_label_set_text_fmt(s_p2_pet_trust_lbl, i18n_str(STR_HOME3_PET_TRUST), t_pct);
+        lv_obj_set_style_text_color(s_p2_pet_trust_lbl, accent, 0);
     }
-    if (s_heap_val_lbl) {
-        lv_label_set_text_fmt(s_heap_val_lbl, "%luK", (unsigned long)st.free_heap_kb);
-        lv_obj_set_style_text_color(s_heap_val_lbl, ui_accent_color(), 0);
+    if (s_p2_pet_state_lbl && pet) {
+        lv_label_set_text_fmt(s_p2_pet_state_lbl, "%s · %lu",
+                              pet->sleeping ? i18n_str(STR_PETS_SLEEP) : p2_pet_anim_str(pet->cur_anim),
+                              (unsigned long)pet->total_pats);
     }
 
-    if (s_vitals_fps_lbl) {
-        lv_label_set_text_fmt(s_vitals_fps_lbl, "%s %lu · %s %lu",
-                              i18n_str(STR_HOME_FPS), (unsigned long)fps,
-                              i18n_str(STR_HOME_TASKS), (unsigned long)st.task_count);
-    }
-    if (s_vitals_dma_lbl) {
-        lv_label_set_text_fmt(s_vitals_dma_lbl, "DMA %lu KB · %s %lu KB",
-                              (unsigned long)st.largest_dma_kb,
-                              i18n_str(STR_HOME_FREE), (unsigned long)st.free_heap_kb);
-    }
-    if (s_vitals_up_lbl) {
-        const uint32_t h = st.uptime_sec / 3600U;
-        const uint32_t m = (st.uptime_sec % 3600U) / 60U;
-        const uint32_t s = st.uptime_sec % 60U;
-        lv_label_set_text_fmt(s_vitals_up_lbl, "%s  %02lu:%02lu:%02lu",
-                              i18n_str(STR_HOME_UPTIME),
-                              (unsigned long)h, (unsigned long)m, (unsigned long)s);
+    if (pet) {
+        const uint8_t vals[4] = { pet->hunger, pet->thirst, pet->mood, pet->energy };
+        const lv_color_t cols[4] = {
+            ui_green_color(), ui_blue_color(), lv_color_hex(0xF472B6), accent
+        };
+        for (int i = 0; i < 4; i++) {
+            if (s_p2_stat_bars[i]) {
+                int32_t w = ((int32_t)vals[i] * s_p2_bar_w) / 100;
+                if (w < 2 && vals[i] > 0U) w = 2;
+                lv_obj_set_width(s_p2_stat_bars[i], w);
+                lv_color_t c = cols[i];
+                if (vals[i] < 20U) c = ui_red_color();
+                else if (vals[i] < 40U) c = ui_amber_color();
+                lv_obj_set_style_bg_color(s_p2_stat_bars[i], c, 0);
+            }
+            if (s_p2_stat_vals[i]) {
+                lv_label_set_text_fmt(s_p2_stat_vals[i], "%u%%", (unsigned)vals[i]);
+            }
+        }
     }
 }
 
@@ -443,7 +495,7 @@ static void refresh_page(int page) {
         refresh_page1_calendar(&t);
         break;
     case 2:
-        refresh_page2_vitals();
+        refresh_page2_personal_pet();
         break;
     case 3:
         battery_service_get(&bat);
@@ -462,7 +514,7 @@ static void refresh_all_pages(void) {
 
     refresh_page0_clock(&t);
     refresh_page1_calendar(&t);
-    refresh_page2_vitals();
+    refresh_page2_personal_pet();
     refresh_page3_power_audio(&bat);
 }
 
@@ -472,34 +524,6 @@ static lv_obj_t *make_subpage(lv_obj_t *pager) {
     lv_obj_set_size(p, UI_SCREEN_W, UI_VIEWPORT_H);
     lv_obj_set_scrollable(p, false);
     return p;
-}
-
-static lv_obj_t *make_gauge(lv_obj_t *parent, int32_t size, lv_obj_t **val_lbl, const char *cap) {
-    lv_obj_t *arc = lv_arc_create(parent);
-    lv_obj_set_size(arc, size, size);
-    lv_arc_set_rotation(arc, 135);
-    lv_arc_set_bg_angles(arc, 0, 270);
-    lv_arc_set_range(arc, 0, 100);
-    lv_arc_set_value(arc, 0);
-    lv_obj_remove_style(arc, NULL, LV_PART_KNOB);
-    lv_obj_set_clickable(arc, false);
-    lv_obj_set_style_arc_width(arc, 8, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(arc, 8, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_rounded(arc, true, LV_PART_MAIN);
-    lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(arc, ui_track_color(), LV_PART_MAIN);
-
-    *val_lbl = lv_label_create(arc);
-    lv_obj_set_style_text_font(*val_lbl, &font_sarasa_18, 0);
-    lv_obj_align(*val_lbl, LV_ALIGN_CENTER, 0, -4);
-
-    lv_obj_t *cap_lbl = lv_label_create(arc);
-    lv_label_set_text(cap_lbl, cap);
-    lv_obj_set_style_text_font(cap_lbl, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(cap_lbl, ui_text_dim_color(), 0);
-    lv_obj_align(cap_lbl, LV_ALIGN_BOTTOM_MID, 0, -4);
-
-    return arc;
 }
 
 static void build_clock_minimal(lv_obj_t *p) {
@@ -787,33 +811,159 @@ static void build_page1(lv_obj_t *p) {
     lv_obj_set_style_bg_opa(s_cal_prog_fill, LV_OPA_COVER, 0);
 }
 
+static void add_p2_stat_row(lv_obj_t *parent, int idx, str_id_t lbl_id,
+                            int32_t y, int32_t bar_w, bool show_val) {
+    lv_obj_t *lbl = lv_label_create(parent);
+    lv_label_set_text(lbl, i18n_str(lbl_id));
+    lv_obj_set_style_text_font(lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(lbl, ui_text_sub_color(), 0);
+    lv_obj_set_pos(lbl, 0, y);
+
+    lv_obj_t *trk = lv_obj_create(parent);
+    lv_obj_remove_style_all(trk);
+    lv_obj_set_size(trk, bar_w, 6);
+    lv_obj_set_style_radius(trk, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(trk, ui_track_color(), 0);
+    lv_obj_set_style_bg_opa(trk, LV_OPA_COVER, 0);
+    lv_obj_set_pos(trk, 44, y + 5);
+    lv_obj_set_scrollable(trk, false);
+
+    lv_obj_t *fill = lv_obj_create(trk);
+    lv_obj_remove_style_all(fill);
+    lv_obj_set_size(fill, bar_w, 6);
+    lv_obj_set_style_radius(fill, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+    lv_obj_set_pos(fill, 0, 0);
+    s_p2_stat_bars[idx] = fill;
+
+    if (show_val) {
+        lv_obj_t *val = lv_label_create(parent);
+        lv_obj_set_style_text_font(val, &font_sarasa_14, 0);
+        lv_obj_set_style_text_color(val, ui_text_body_color(), 0);
+        lv_obj_align(val, LV_ALIGN_TOP_RIGHT, 0, y);
+        s_p2_stat_vals[idx] = val;
+    }
+}
+
 static void build_page2(lv_obj_t *p) {
-    lv_obj_t *g_card = ui_create_card(p, 206, 114, 14, 10);
-    lv_obj_align(g_card, LV_ALIGN_TOP_MID, 0, 12);
+    user_profile_t prof;
+    profile_store_copy(&prof);
+    const home3_style_t style = (home3_style_t)prof.home3_style;
+    const str_id_t stat_ids[4] = {
+        STR_PET_LBL_H, STR_PET_LBL_W, STR_PET_LBL_M, STR_PET_LBL_E
+    };
 
-    s_cpu_arc = make_gauge(g_card, 90, &s_cpu_val_lbl, i18n_str(STR_HOME_CPU));
-    lv_obj_align(s_cpu_arc, LV_ALIGN_LEFT_MID, 2, 0);
+    const int32_t prof_h = (style == HOME3_STYLE_PROFILE) ? 140
+                         : ((style == HOME3_STYLE_PET) ? 58 : 92);
+    lv_obj_t *prof_card = ui_create_card(p, 206, prof_h, 14, 10);
+    lv_obj_align(prof_card, LV_ALIGN_TOP_MID, 0, 12);
 
-    s_heap_arc = make_gauge(g_card, 90, &s_heap_val_lbl, i18n_str(STR_HOME_FREE));
-    lv_obj_align(s_heap_arc, LV_ALIGN_RIGHT_MID, -2, 0);
+    s_p2_name_lbl = lv_label_create(prof_card);
+    lv_obj_set_width(s_p2_name_lbl, 98);
+    lv_label_set_long_mode(s_p2_name_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_font(s_p2_name_lbl, &font_sarasa_18, 0);
+    lv_obj_set_style_text_color(s_p2_name_lbl, ui_text_color(), 0);
+    lv_obj_align(s_p2_name_lbl, LV_ALIGN_TOP_LEFT, 0, -2);
 
-    lv_obj_t *stats = ui_create_card(p, 206, 98, 14, 12);
-    lv_obj_align(stats, LV_ALIGN_TOP_MID, 0, 136);
+    s_p2_mood_pill = lv_obj_create(prof_card);
+    lv_obj_remove_style_all(s_p2_mood_pill);
+    lv_obj_set_size(s_p2_mood_pill, LV_SIZE_CONTENT, 20);
+    lv_obj_set_style_radius(s_p2_mood_pill, 7, 0);
+    lv_obj_set_style_bg_opa(s_p2_mood_pill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_p2_mood_pill, 1, 0);
+    lv_obj_set_style_pad_hor(s_p2_mood_pill, 6, 0);
+    lv_obj_align(s_p2_mood_pill, LV_ALIGN_TOP_RIGHT, 0, -1);
+    lv_obj_set_scrollable(s_p2_mood_pill, false);
 
-    s_vitals_fps_lbl = lv_label_create(stats);
-    lv_obj_set_style_text_font(s_vitals_fps_lbl, &font_sarasa_18, 0);
-    lv_obj_set_style_text_color(s_vitals_fps_lbl, ui_text_color(), 0);
-    lv_obj_align(s_vitals_fps_lbl, LV_ALIGN_TOP_LEFT, 0, 0);
+    s_p2_mood_lbl = lv_label_create(s_p2_mood_pill);
+    lv_obj_set_style_text_font(s_p2_mood_lbl, &font_sarasa_14, 0);
+    lv_obj_center(s_p2_mood_lbl);
 
-    s_vitals_dma_lbl = lv_label_create(stats);
-    lv_obj_set_style_text_font(s_vitals_dma_lbl, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(s_vitals_dma_lbl, ui_text_body_color(), 0);
-    lv_obj_align(s_vitals_dma_lbl, LV_ALIGN_LEFT_MID, 0, 2);
+    if (style != HOME3_STYLE_PET) {
+        s_p2_title_lbl = lv_label_create(prof_card);
+        lv_obj_set_width(s_p2_title_lbl, 184);
+        lv_label_set_long_mode(s_p2_title_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        lv_obj_set_style_text_font(s_p2_title_lbl, &font_sarasa_14, 0);
+        lv_obj_set_style_text_color(s_p2_title_lbl, ui_accent_color(), 0);
+        lv_obj_set_pos(s_p2_title_lbl, 0, 26);
 
-    s_vitals_up_lbl = lv_label_create(stats);
-    lv_obj_set_style_text_font(s_vitals_up_lbl, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(s_vitals_up_lbl, ui_text_sub_color(), 0);
-    lv_obj_align(s_vitals_up_lbl, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+        s_p2_sub_lbl = lv_label_create(prof_card);
+        lv_obj_set_width(s_p2_sub_lbl, 184);
+        lv_label_set_long_mode(s_p2_sub_lbl,
+                               (style == HOME3_STYLE_PROFILE) ? LV_LABEL_LONG_WRAP
+                                                              : LV_LABEL_LONG_SCROLL_CIRCULAR);
+        lv_obj_set_style_text_font(s_p2_sub_lbl, &font_sarasa_14, 0);
+        lv_obj_set_style_text_color(s_p2_sub_lbl, ui_text_body_color(), 0);
+        lv_obj_set_pos(s_p2_sub_lbl, 0, 48);
+
+        if (style == HOME3_STYLE_PROFILE) {
+            s_p2_extra_lbl = lv_label_create(prof_card);
+            lv_obj_set_width(s_p2_extra_lbl, 184);
+            lv_label_set_long_mode(s_p2_extra_lbl, LV_LABEL_LONG_DOT);
+            lv_obj_set_style_text_font(s_p2_extra_lbl, &font_sarasa_14, 0);
+            lv_obj_set_style_text_color(s_p2_extra_lbl, ui_text_sub_color(), 0);
+            lv_obj_align(s_p2_extra_lbl, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+        }
+    } else {
+        s_p2_sub_lbl = lv_label_create(prof_card);
+        lv_obj_set_width(s_p2_sub_lbl, 184);
+        lv_label_set_long_mode(s_p2_sub_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        lv_obj_set_style_text_font(s_p2_sub_lbl, &font_sarasa_14, 0);
+        lv_obj_set_style_text_color(s_p2_sub_lbl, ui_text_sub_color(), 0);
+        lv_obj_align(s_p2_sub_lbl, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    }
+
+    const int32_t pet_y = 12 + prof_h + 8;
+    const int32_t pet_h = 222 - prof_h;
+    lv_obj_t *pet_card = ui_create_card(p, 206, pet_h, 14, 10);
+    lv_obj_align(pet_card, LV_ALIGN_TOP_MID, 0, pet_y);
+
+    s_p2_pet_name_lbl = lv_label_create(pet_card);
+    lv_obj_set_width(s_p2_pet_name_lbl, 112);
+    lv_label_set_long_mode(s_p2_pet_name_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(s_p2_pet_name_lbl, &font_sarasa_14, 0);
+    lv_obj_set_style_text_color(s_p2_pet_name_lbl, ui_text_color(), 0);
+    lv_obj_align(s_p2_pet_name_lbl, LV_ALIGN_TOP_LEFT, 0, -2);
+
+    s_p2_pet_trust_lbl = lv_label_create(pet_card);
+    lv_obj_set_style_text_font(s_p2_pet_trust_lbl, &font_sarasa_14, 0);
+    lv_obj_align(s_p2_pet_trust_lbl, LV_ALIGN_TOP_RIGHT, 0, -2);
+
+    if (style == HOME3_STYLE_PROFILE) {
+        s_p2_bar_w = 42;
+        for (int i = 0; i < 4; i++) {
+            lv_obj_t *trk = lv_obj_create(pet_card);
+            lv_obj_remove_style_all(trk);
+            lv_obj_set_size(trk, s_p2_bar_w, 6);
+            lv_obj_set_style_radius(trk, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(trk, ui_track_color(), 0);
+            lv_obj_set_style_bg_opa(trk, LV_OPA_COVER, 0);
+            lv_obj_set_pos(trk, i * 47, 30);
+            lv_obj_set_scrollable(trk, false);
+
+            lv_obj_t *fill = lv_obj_create(trk);
+            lv_obj_remove_style_all(fill);
+            lv_obj_set_size(fill, s_p2_bar_w, 6);
+            lv_obj_set_style_radius(fill, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+            lv_obj_set_pos(fill, 0, 0);
+            s_p2_stat_bars[i] = fill;
+        }
+    } else if (style == HOME3_STYLE_SPLIT) {
+        s_p2_bar_w = 96;
+        for (int i = 0; i < 4; i++) {
+            add_p2_stat_row(pet_card, i, stat_ids[i], 20 + i * 20, s_p2_bar_w, true);
+        }
+    } else {
+        s_p2_bar_w = 96;
+        for (int i = 0; i < 4; i++) {
+            add_p2_stat_row(pet_card, i, stat_ids[i], 24 + i * 24, s_p2_bar_w, true);
+        }
+        s_p2_pet_state_lbl = lv_label_create(pet_card);
+        lv_obj_set_style_text_font(s_p2_pet_state_lbl, &font_sarasa_14, 0);
+        lv_obj_set_style_text_color(s_p2_pet_state_lbl, ui_text_sub_color(), 0);
+        lv_obj_align(s_p2_pet_state_lbl, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    }
 }
 
 static void build_page3(lv_obj_t *p) {
@@ -947,13 +1097,19 @@ void ui_home_exit(void) {
     }
     s_cal_prog_lbl = NULL;
     s_cal_prog_fill = NULL;
-    s_cpu_arc = NULL;
-    s_cpu_val_lbl = NULL;
-    s_heap_arc = NULL;
-    s_heap_val_lbl = NULL;
-    s_vitals_fps_lbl = NULL;
-    s_vitals_dma_lbl = NULL;
-    s_vitals_up_lbl = NULL;
+    s_p2_name_lbl = NULL;
+    s_p2_mood_pill = NULL;
+    s_p2_mood_lbl = NULL;
+    s_p2_title_lbl = NULL;
+    s_p2_sub_lbl = NULL;
+    s_p2_extra_lbl = NULL;
+    s_p2_pet_name_lbl = NULL;
+    s_p2_pet_state_lbl = NULL;
+    s_p2_pet_trust_lbl = NULL;
+    for (int i = 0; i < 4; i++) {
+        s_p2_stat_bars[i] = NULL;
+        s_p2_stat_vals[i] = NULL;
+    }
     s_bat_arc = NULL;
     s_bat_big_lbl = NULL;
     s_bat_mv_lbl = NULL;

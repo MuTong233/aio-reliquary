@@ -1,7 +1,7 @@
 #include "ui_app.h"
 #include "ui_theme.h"
 #include "app_settings.h"
-#include "doc_rosmon_data.h"
+#include "character_pack.h"
 #include "i18n.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -86,7 +86,7 @@ static void refresh_read_badge(void) {
 
 static void refresh_list(bool scroll_to_sel) {
     const lv_color_t accent = ui_accent_color();
-    const int n = (int)g_rosmon_doc_count;
+    const int n = (int)character_active()->doc_count;
     for (int i = 0; i < n && i < DOC_MAX_ITEMS; i++) {
         if (!s_rows[i]) continue;
         const bool sel = (i == s_sel_idx);
@@ -109,8 +109,9 @@ static void refresh_list(bool scroll_to_sel) {
 }
 
 static void open_selected_doc(void) {
-    if (s_sel_idx < 0 || s_sel_idx >= (int)g_rosmon_doc_count) return;
-    const rosmon_doc_t *doc = &g_rosmon_docs[s_sel_idx];
+    const character_pack_t *ch = character_active();
+    if (!ch || !ch->docs || s_sel_idx < 0 || s_sel_idx >= (int)ch->doc_count) return;
+    const character_doc_t *doc = &ch->docs[s_sel_idx];
     const uint8_t lang = cur_lang_idx();
 
     if (s_read_title) lv_label_set_text(s_read_title, i18n_str(doc->title_id));
@@ -183,7 +184,9 @@ static void doc_ui_timer_cb(lv_timer_t *timer) {
 }
 
 static void documents_enter(lv_obj_t *viewport) {
-    if (s_sel_idx < 0 || s_sel_idx >= (int)g_rosmon_doc_count) {
+    const character_pack_t *ch = character_active();
+    const int doc_cnt = (ch && ch->docs) ? (int)ch->doc_count : 0;
+    if (s_sel_idx < 0 || s_sel_idx >= doc_cnt) {
         s_sel_idx = 0;
     }
     s_view = DOC_VIEW_LIST;
@@ -201,18 +204,19 @@ static void documents_enter(lv_obj_t *viewport) {
 
     lv_obj_t *banner = ui_create_card(s_list_pane, 208, 28, 10, 0);
     lv_obj_align(banner, LV_ALIGN_TOP_MID, 0, 4);
+    lv_obj_set_flex_flow(banner, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(banner, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(banner, 7, 0);
 
-    lv_obj_t *b_tag = lv_label_create(banner);
-    lv_label_set_text(b_tag, i18n_str(STR_DOC_HEADER_TAG));
-    lv_obj_set_style_text_font(b_tag, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(b_tag, ui_violet_color(), 0);
-    lv_obj_align(b_tag, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_t *b_icon = lv_label_create(banner);
+    lv_label_set_text(b_icon, LV_SYMBOL_FILE);
+    lv_obj_set_style_text_font(b_icon, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(b_icon, ui_violet_color(), 0);
 
     lv_obj_t *b_cnt = lv_label_create(banner);
-    lv_label_set_text_fmt(b_cnt, i18n_str(STR_DOC_FILES_FMT), (int)g_rosmon_doc_count);
+    lv_label_set_text_fmt(b_cnt, i18n_str(STR_DOC_FILES_FMT), doc_cnt);
     lv_obj_set_style_text_font(b_cnt, &font_sarasa_14, 0);
-    lv_obj_set_style_text_color(b_cnt, ui_text_dim_color(), 0);
-    lv_obj_align(b_cnt, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_set_style_text_color(b_cnt, ui_text_color(), 0);
 
     s_list = lv_obj_create(s_list_pane);
     lv_obj_remove_style_all(s_list);
@@ -224,7 +228,7 @@ static void documents_enter(lv_obj_t *viewport) {
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scrollable(s_list, true);
 
-    const int n = (int)g_rosmon_doc_count;
+    const int n = doc_cnt;
     for (int i = 0; i < n && i < DOC_MAX_ITEMS; i++) {
         lv_obj_t *row = ui_create_card(s_list, 208, 42, 10, 0);
 
@@ -241,14 +245,14 @@ static void documents_enter(lv_obj_t *viewport) {
         lv_obj_t *title = lv_label_create(row);
         lv_obj_set_width(title, 158);
         lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-        lv_label_set_text(title, i18n_str(g_rosmon_docs[i].title_id));
+        lv_label_set_text(title, i18n_str(ch->docs[i].title_id));
         lv_obj_set_style_text_font(title, &font_sarasa_14, 0);
         lv_obj_set_pos(title, 40, 4);
 
         lv_obj_t *tag = lv_label_create(row);
         lv_obj_set_width(tag, 158);
         lv_label_set_long_mode(tag, LV_LABEL_LONG_DOT);
-        lv_label_set_text(tag, i18n_str(g_rosmon_docs[i].tag_id));
+        lv_label_set_text(tag, i18n_str(ch->docs[i].tag_id));
         lv_obj_set_style_text_font(tag, &font_sarasa_14, 0);
         lv_obj_set_pos(tag, 40, 21);
 
@@ -336,7 +340,7 @@ static void documents_exit(void) {
 
 static void documents_on_key(bsp_btn_t btn, bsp_btn_ev_t ev, int mv) {
     (void)mv;
-    const int n = (int)g_rosmon_doc_count;
+    const int n = (int)character_active()->doc_count;
     if (n <= 0) return;
 
     if (s_view == DOC_VIEW_LIST) {
@@ -396,7 +400,7 @@ static bool documents_on_back(void) {
 }
 
 static void documents_preview(char *buf, size_t len) {
-    snprintf(buf, len, i18n_str(STR_DOC_FILES_FMT), (int)g_rosmon_doc_count);
+    snprintf(buf, len, i18n_str(STR_DOC_FILES_FMT), (int)character_active()->doc_count);
 }
 
 const ui_app_desc_t g_app_documents = {

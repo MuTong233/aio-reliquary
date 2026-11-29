@@ -34,6 +34,7 @@ typedef enum {
     SET_TIME_FMT,
     SET_LANGUAGE,
     SET_SYSMON,
+    SET_STATUS_CYCLE,
     SET_TIME,
     SET_DATE,
     SET_TIMEZONE,
@@ -221,6 +222,11 @@ static const char *autodim_label(uint8_t idx) {
     return secs[idx < 4U ? idx : 0U];
 }
 
+static const char *sb_cycle_label(uint8_t idx) {
+    if (idx == 0U) return i18n_str(STR_SB_TITLE_ONLY);
+    return (idx == 2U) ? "8s" : "4s";
+}
+
 static const char *wifi_state_label(net_wifi_state_t st) {
     switch (st) {
     case NET_WIFI_OFF:        return i18n_str(STR_SYSMON_OFF);
@@ -317,6 +323,9 @@ static void refresh_main_values(void) {
     }
     if (s_vals[SET_SYSMON]) {
         lv_label_set_text(s_vals[SET_SYSMON], sysmon_label(cfg->sysmon_mode));
+    }
+    if (s_vals[SET_STATUS_CYCLE]) {
+        lv_label_set_text(s_vals[SET_STATUS_CYCLE], sb_cycle_label(cfg->status_bar_cycle));
     }
     if (s_vals[SET_TIME]) {
         if (s_edit == EDIT_TIME_H || s_edit == EDIT_TIME_M) {
@@ -450,6 +459,7 @@ static void build_main_view(void) {
         STR_SET_TIME_FMT,
         STR_SET_LANGUAGE,
         STR_SET_SYSMON,
+        STR_SET_STATUS_BAR,
         STR_SET_TIME,
         STR_SET_DATE,
         STR_SET_TIMEZONE,
@@ -911,6 +921,12 @@ static void handle_main_ok(void) {
         app_settings_set_sysmon((sysmon_mode_t)((cfg->sysmon_mode + 1U) % 3U));
         app_settings_save();
         ui_shell_apply_sysmon();
+        break;
+    case SET_STATUS_CYCLE:
+        app_settings_set_status_bar_cycle(
+            (uint8_t)((cfg->status_bar_cycle + 1U) % APP_SB_CYCLE_COUNT));
+        app_settings_save();
+        ui_shell_refresh_status();
         break;
     case SET_TIME:
         s_edit_hour = t.tm_hour;

@@ -299,6 +299,66 @@ size_t bt_proto_build_status(const bt_status_info_t *st, uint8_t *out, size_t ma
     return p;
 }
 
+static bool read_len_str(const uint8_t *buf, size_t len, size_t *pos,
+                         char *dst, size_t dst_cap) {
+    if (*pos >= len) return false;
+    const size_t slen = buf[(*pos)++];
+    if (slen >= dst_cap || *pos + slen > len) return false;
+    if (slen > 0U) {
+        memcpy(dst, buf + *pos, slen);
+    }
+    dst[slen] = '\0';
+    *pos += slen;
+    return true;
+}
+
+static bool write_len_str(uint8_t *out, size_t max_out, size_t *pos,
+                          const char *src, size_t max_str_bytes) {
+    const size_t raw = src ? strlen(src) : 0U;
+    const size_t slen = (raw > max_str_bytes) ? max_str_bytes : raw;
+    if (*pos + 1U + slen > max_out) return false;
+    out[(*pos)++] = (uint8_t)slen;
+    if (slen > 0U) {
+        memcpy(out + *pos, src, slen);
+        *pos += slen;
+    }
+    return true;
+}
+
+bool bt_proto_parse_profile_set(const uint8_t *payload, size_t len, bt_profile_cmd_t *out) {
+    if (!payload || !out || len < 8U) return false;
+    memset(out, 0, sizeof(*out));
+
+    size_t pos = 0U;
+    out->flags = payload[pos++];
+    out->mood_id = payload[pos++];
+    out->home3_style = payload[pos++];
+    out->show_contact = payload[pos++];
+
+    if (!read_len_str(payload, len, &pos, out->name, sizeof(out->name))) return false;
+    if (!read_len_str(payload, len, &pos, out->title, sizeof(out->title))) return false;
+    if (!read_len_str(payload, len, &pos, out->contact, sizeof(out->contact))) return false;
+    if (!read_len_str(payload, len, &pos, out->mood_note, sizeof(out->mood_note))) return false;
+    return pos == len;
+}
+
+size_t bt_proto_build_profile_resp(const bt_profile_cmd_t *prof, uint8_t *out, size_t max_out) {
+    if (!prof || !out || max_out < 9U) return 0U;
+
+    size_t p = 0U;
+    out[p++] = BT_PROTO_VERSION;
+    out[p++] = prof->mood_id;
+    out[p++] = prof->home3_style;
+    out[p++] = prof->show_contact ? 1U : 0U;
+
+    if (!write_len_str(out, max_out, &p, prof->name, sizeof(prof->name) - 1U)) return 0U;
+    if (!write_len_str(out, max_out, &p, prof->title, sizeof(prof->title) - 1U)) return 0U;
+    if (!write_len_str(out, max_out, &p, prof->contact, sizeof(prof->contact) - 1U)) return 0U;
+    if (!write_len_str(out, max_out, &p, prof->mood_note, sizeof(prof->mood_note) - 1U)) return 0U;
+    if (!write_len_str(out, max_out, &p, prof->char_id, sizeof(prof->char_id) - 1U)) return 0U;
+    return p;
+}
+
 size_t bt_proto_build_pet_beacon(uint8_t pet_id, uint8_t mood, uint8_t trust,
                                  const uint8_t mac[6], uint8_t out[10]) {
     if (!out || !mac) return 0U;

@@ -30,6 +30,7 @@ static const accent_preset_t ACCENT_PRESETS[APP_ACCENT_COUNT] = {
 };
 
 static const uint32_t AUTO_DIM_SECS[4] = { 0U, 30U, 60U, 120U };
+static const uint32_t STATUS_CYCLE_SECS[APP_SB_CYCLE_COUNT] = { 0U, 4U, 8U };
 
 static const app_settings_t DEFAULT_SETTINGS = {
     .backlight_pct = 90,
@@ -46,6 +47,7 @@ static const app_settings_t DEFAULT_SETTINGS = {
     .ntp_auto = 1,
     .wifi_enabled = 0,
     .bt_enabled = 0,
+    .status_bar_cycle = 1,
 };
 
 static app_settings_t s_cfg;
@@ -73,6 +75,7 @@ static void validate_settings(app_settings_t *cfg) {
     cfg->ntp_auto = cfg->ntp_auto ? 1U : 0U;
     cfg->wifi_enabled = cfg->wifi_enabled ? 1U : 0U;
     cfg->bt_enabled = cfg->bt_enabled ? 1U : 0U;
+    if (cfg->status_bar_cycle >= APP_SB_CYCLE_COUNT) cfg->status_bar_cycle = 1;
 }
 
 static bool load_from_partition(const char *part_name, app_settings_t *cfg) {
@@ -96,6 +99,7 @@ static bool load_from_partition(const char *part_name, app_settings_t *cfg) {
     if (nvs_get_u8(h, "ntp_auto", &val) == ESP_OK) cfg->ntp_auto = val;
     if (nvs_get_u8(h, "wifi_en", &val) == ESP_OK) cfg->wifi_enabled = val;
     if (nvs_get_u8(h, "bt_en", &val) == ESP_OK) cfg->bt_enabled = val;
+    if (nvs_get_u8(h, "sb_cyc", &val) == ESP_OK) cfg->status_bar_cycle = val;
     nvs_close(h);
     return true;
 }
@@ -221,8 +225,16 @@ void app_settings_set_bt_enabled(bool enabled) {
     s_cfg.bt_enabled = enabled ? 1U : 0U;
 }
 
+void app_settings_set_status_bar_cycle(uint8_t idx) {
+    s_cfg.status_bar_cycle = (idx < APP_SB_CYCLE_COUNT) ? idx : 1U;
+}
+
 uint32_t app_settings_auto_dim_sec(void) {
     return AUTO_DIM_SECS[s_cfg.auto_dim_idx < 4U ? s_cfg.auto_dim_idx : 0U];
+}
+
+uint32_t app_settings_status_cycle_sec(void) {
+    return STATUS_CYCLE_SECS[s_cfg.status_bar_cycle < APP_SB_CYCLE_COUNT ? s_cfg.status_bar_cycle : 1U];
 }
 
 uint32_t app_settings_accent_hex(void) {
@@ -268,6 +280,7 @@ void app_settings_save(void) {
     nvs_set_u8(h, "ntp_auto", s_cfg.ntp_auto);
     nvs_set_u8(h, "wifi_en", s_cfg.wifi_enabled);
     nvs_set_u8(h, "bt_en", s_cfg.bt_enabled);
+    nvs_set_u8(h, "sb_cyc", s_cfg.status_bar_cycle);
     err = nvs_commit(h);
     nvs_close(h);
     if (err != ESP_OK) {

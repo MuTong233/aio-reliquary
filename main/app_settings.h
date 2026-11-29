@@ -24,11 +24,13 @@ typedef struct {
     uint8_t ntp_auto;        // 1=Auto NTP on Wi-Fi connect (default), 0=Manual
     uint8_t wifi_enabled;    // 0=Off (default), 1=Enabled
     uint8_t bt_enabled;      // 0=Off (default), 1=Enabled
+    uint8_t status_bar_cycle;// 0=Title only, 1=4s alternate, 2=8s alternate (default 1)
 } app_settings_t;
 
-#define APP_ACCENT_COUNT      4U
-#define APP_CLOCK_THEME_COUNT 4U
-#define APP_LANG_COUNT        3U
+#define APP_ACCENT_COUNT       4U
+#define APP_CLOCK_THEME_COUNT  4U
+#define APP_LANG_COUNT         3U
+#define APP_SB_CYCLE_COUNT     3U
 
 void app_settings_init(void);
 const app_settings_t *app_settings_get(void);
@@ -48,8 +50,10 @@ void app_settings_set_dst_enabled(bool enabled);
 void app_settings_set_ntp_auto(bool enabled);
 void app_settings_set_wifi_enabled(bool enabled);
 void app_settings_set_bt_enabled(bool enabled);
+void app_settings_set_status_bar_cycle(uint8_t idx);
 
 uint32_t app_settings_auto_dim_sec(void);
+uint32_t app_settings_status_cycle_sec(void);
 uint32_t app_settings_accent_hex(void);
 uint32_t app_settings_accent_tint_hex(void);
 const char *app_settings_accent_name(uint8_t idx);

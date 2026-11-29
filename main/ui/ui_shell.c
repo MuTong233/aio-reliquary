@@ -56,6 +56,7 @@ static int s_last_wifi_state = -1;
 static int s_last_bt_state = -1;
 
 static uint32_t s_idle_sec = 0;
+static uint32_t s_status_cycle_sec = 0;
 static bool s_is_dimmed = false;
 static bool s_wake_swallow = false;
 
@@ -90,16 +91,26 @@ static void refresh_status_bar(void) {
     char tbuf[16];
     time_fmt_hm(tm_now.tm_hour, tm_now.tm_min, use_24h, tbuf, sizeof(tbuf));
 
+    const uint32_t cyc = app_settings_status_cycle_sec();
+    const bool show_time = (cyc > 0U) && (((s_status_cycle_sec / cyc) & 1U) != 0U);
+
     char next_status[48];
     if (s_mode == UI_MODE_HOME) {
         const char *home_lbl = ui_home_status_label();
         if (home_lbl && home_lbl[0] != '\0') {
-            snprintf(next_status, sizeof(next_status), "%s", home_lbl);
+            snprintf(next_status, sizeof(next_status), "%s", show_time ? tbuf : home_lbl);
         } else {
             snprintf(next_status, sizeof(next_status), "%s", tbuf);
         }
     } else if (s_mode == UI_MODE_MENU) {
-        snprintf(next_status, sizeof(next_status), "%s · %s", i18n_str(STR_SHELL_APPS), tbuf);
+        if (cyc > 0U) {
+            snprintf(next_status, sizeof(next_status), "%s",
+                     show_time ? tbuf : i18n_str(STR_SHELL_APPS));
+        } else {
+            snprintf(next_status, sizeof(next_status), "%s · %s", i18n_str(STR_SHELL_APPS), tbuf);
+        }
+    } else if (show_time) {
+        snprintf(next_status, sizeof(next_status), "%s", tbuf);
     } else if (s_custom_title[0] != '\0') {
         snprintf(next_status, sizeof(next_status), "%s", s_custom_title);
     } else {
@@ -150,23 +161,21 @@ static void refresh_status_bar(void) {
     const int cur_wifi = (int)net.wifi_state;
     if (s_wifi_icon_lbl && cur_wifi != s_last_wifi_state) {
         s_last_wifi_state = cur_wifi;
-        lv_color_t wc = ui_text_dim_color();
-        lv_opa_t wopa = LV_OPA_30;
-        if (net.wifi_state == NET_WIFI_CONNECTED) {
-            wc = ui_green_color();
-            wopa = LV_OPA_COVER;
-        } else if (net.wifi_state == NET_WIFI_CONNECTING) {
-            wc = ui_amber_color();
-            wopa = LV_OPA_COVER;
-        } else if (net.wifi_state == NET_WIFI_IDLE) {
-            wc = ui_blue_color();
-            wopa = LV_OPA_COVER;
-        } else if (net.wifi_state == NET_WIFI_FAILED) {
-            wc = ui_red_color();
-            wopa = LV_OPA_COVER;
+        if (net.wifi_state == NET_WIFI_OFF) {
+            lv_obj_set_hidden(s_wifi_icon_lbl, true);
+        } else {
+            lv_color_t wc = ui_blue_color();
+            if (net.wifi_state == NET_WIFI_CONNECTED) {
+                wc = ui_green_color();
+            } else if (net.wifi_state == NET_WIFI_CONNECTING) {
+                wc = ui_amber_color();
+            } else if (net.wifi_state == NET_WIFI_FAILED) {
+                wc = ui_red_color();
+            }
+            lv_obj_set_style_text_color(s_wifi_icon_lbl, wc, 0);
+            lv_obj_set_style_text_opa(s_wifi_icon_lbl, LV_OPA_COVER, 0);
+            lv_obj_set_hidden(s_wifi_icon_lbl, false);
         }
-        lv_obj_set_style_text_color(s_wifi_icon_lbl, wc, 0);
-        lv_obj_set_style_text_opa(s_wifi_icon_lbl, wopa, 0);
     }
 
     bt_status_t bt;
@@ -257,6 +266,7 @@ static void switch_view(ui_mode_t new_mode, int app_idx, int slide_dir) {
     s_mode = new_mode;
     s_active_app = (new_mode == UI_MODE_APP) ? app_idx : -1;
     s_custom_title[0] = '\0';
+    s_status_cycle_sec = 0U;
 
     if (new_mode == UI_MODE_HOME) {
         snprintf(s_footer_text, sizeof(s_footer_text), "%s", i18n_str(STR_HINT_HOME));
@@ -353,8 +363,8 @@ void ui_shell_init(void) {
 
     s_status_lbl = lv_label_create(s_status_bar);
     lv_label_set_text(s_status_lbl, "RELIQUARY");
-    lv_obj_set_width(s_status_lbl, 92);
-    lv_label_set_long_mode(s_status_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(s_status_lbl, 104);
+    lv_label_set_long_mode(s_status_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_font(s_status_lbl, &font_sarasa_14, 0);
     lv_obj_align(s_status_lbl, LV_ALIGN_LEFT_MID, 27, 0);
 
@@ -389,6 +399,7 @@ void ui_shell_init(void) {
     s_wifi_icon_lbl = lv_label_create(s_status_right);
     lv_label_set_text(s_wifi_icon_lbl, LV_SYMBOL_WIFI);
     lv_obj_set_style_text_font(s_wifi_icon_lbl, &lv_font_montserrat_14, 0);
+    lv_obj_set_hidden(s_wifi_icon_lbl, true);
 
     lv_obj_t *bat_box = lv_obj_create(s_status_right);
     lv_obj_remove_style_all(bat_box);
@@ -464,6 +475,7 @@ void ui_shell_set_status_title(const char *text) {
     } else {
         s_custom_title[0] = '\0';
     }
+    s_status_cycle_sec = 0U;
     refresh_status_bar();
 }
 
@@ -676,6 +688,7 @@ void ui_shell_tick_1s(void) {
     rtc_clock_tick_1s();
     pet_storage_tick_1s();
     net_service_poll_1s();
+    s_status_cycle_sec++;
     refresh_status_bar();
 
     if (s_mode == UI_MODE_HOME) {

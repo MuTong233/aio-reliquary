@@ -108,6 +108,23 @@ def test_profile_store_and_parser() -> None:
     assert w_args.json is True and w_args.cmd == "wifi" and w_args.wait is True
     t_args = ap.parse_args(["totp-add", "--uri", "otpauth://totp/Test:a?secret=JBSWY3DPEHPK3PXP"])
     assert t_args.cmd == "totp-add" and t_args.uri.startswith("otpauth://")
+    pg_args = ap.parse_args(["--json", "profile", "get"])
+    assert pg_args.cmd == "profile" and pg_args.action == "get" and pg_args.json is True
+    ps_args = ap.parse_args(["profile", "set", "--name", "Amiya", "--mood", "2", "--style", "1", "--show-contact", "1"])
+    assert ps_args.cmd == "profile" and ps_args.action == "set" and ps_args.mood == 2 and ps_args.style == 1
+
+    spkt = rb.encode_set_profile_cmd(name="Doctor", title="RI", contact="@doc", mood_id=3, mood_note="Brewing", home3_style=1, show_contact=False)
+    assert spkt[0] == rb.CMD_SET_PROFILE and spkt[2] == 3 and spkt[3] == 1 and spkt[4] == 0
+    mock_resp = (
+        bytes([1, 3, 1, 0])
+        + bytes([6]) + b"Doctor"
+        + bytes([2]) + b"RI"
+        + bytes([4]) + b"@doc"
+        + bytes([7]) + b"Brewing"
+        + bytes([15]) + b"char_391_rosmon"
+    )
+    prof = rb.decode_profile_payload(mock_resp)
+    assert prof["name"] == "Doctor" and prof["mood_name"] == "Creative" and prof["character_id"] == "char_391_rosmon"
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 #include "ui_app.h"
 #include "ui_theme.h"
 #include "lvgl_private.h"
+#include "character_pack.h"
 #include "esp_log.h"
 #include "i18n.h"
 #include "rtc_clock.h"
@@ -436,20 +437,21 @@ static void showcase_enter(lv_obj_t *viewport) {
     lv_obj_center(hud_hint_lbl);
 
     /* Dialog 1/2: Operator, Skin & Birthday */
+    const character_pack_t *ch = character_active();
     s_info_card = create_overlay_card(viewport, 5, accent);
     char op_title[48];
-    snprintf(op_title, sizeof(op_title), "%s · 6★", i18n_str(STR_PET_ROSMON));
+    snprintf(op_title, sizeof(op_title), "%s · 6★", i18n_str(ch->name_id));
     create_card_header(s_info_card, op_title, &font_sarasa_18, lv_color_hex(0xF8FAFC), "1/2");
-    create_wrapped_label(s_info_card, i18n_str(STR_SC_SKIN_NAME), accent);
-    create_wrapped_label(s_info_card, i18n_str(STR_SC_SKIN_SERIES), lv_color_hex(0x94A3B8));
-    create_wrapped_label(s_info_card, i18n_str(STR_SC_PROFILE), lv_color_hex(0xCBD5E1));
+    create_wrapped_label(s_info_card, i18n_str(ch->skin_name_id), accent);
+    create_wrapped_label(s_info_card, i18n_str(ch->skin_series_id), lv_color_hex(0x94A3B8));
+    create_wrapped_label(s_info_card, i18n_str(ch->profile_id), lv_color_hex(0xCBD5E1));
     create_divider(s_info_card);
     s_info_bday = create_wrapped_label(s_info_card, NULL, accent);
 
     /* Dialog 2/2: Quote & Controls */
     s_quote_card = create_overlay_card(viewport, 6, accent);
-    create_card_header(s_quote_card, i18n_str(STR_SC_SKIN_NAME), &font_sarasa_14, accent, "2/2");
-    create_wrapped_label(s_quote_card, i18n_str(STR_SC_QUOTE), lv_color_hex(0xF8FAFC));
+    create_card_header(s_quote_card, i18n_str(ch->skin_name_id), &font_sarasa_14, accent, "2/2");
+    create_wrapped_label(s_quote_card, i18n_str(ch->quote_id), lv_color_hex(0xF8FAFC));
     create_divider(s_quote_card);
     create_wrapped_label(s_quote_card, i18n_str(STR_HINT_SHOWCASE), lv_color_hex(0x94A3B8));
 

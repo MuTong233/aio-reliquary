@@ -1,6 +1,7 @@
 #include "ui_app.h"
 #include "ui_theme.h"
 #include "app_settings.h"
+#include "character_pack.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "i18n.h"
@@ -51,22 +52,8 @@ static int64_t now_epoch_sec(void) {
 }
 
 static const char *voice_str(pet_voice_id_t id) {
-    switch (id) {
-    case PET_VOICE_GREET:     return i18n_str(STR_PET_V_GREET);
-    case PET_VOICE_TAP_SHY:   return i18n_str(STR_PET_V_TAP_SHY);
-    case PET_VOICE_TAP_TRUST: return i18n_str(STR_PET_V_TAP_TRUST);
-    case PET_VOICE_MEOW:      return i18n_str(STR_PET_V_MEOW);
-    case PET_VOICE_IDLE_HUG:  return i18n_str(STR_PET_V_IDLE_HUG);
-    case PET_VOICE_NOTES:     return i18n_str(STR_PET_V_NOTES);
-    case PET_VOICE_WEIRDO:    return i18n_str(STR_PET_V_WEIRDO);
-    case PET_VOICE_FEED:      return i18n_str(STR_PET_V_FEED);
-    case PET_VOICE_DRINK:     return i18n_str(STR_PET_V_DRINK);
-    case PET_VOICE_HUNGRY:    return i18n_str(STR_PET_V_HUNGRY);
-    case PET_VOICE_THIRSTY:   return i18n_str(STR_PET_V_THIRSTY);
-    case PET_VOICE_TIRED:     return i18n_str(STR_PET_V_TIRED);
-    case PET_VOICE_SLEEPING:  return i18n_str(STR_PET_V_SLEEPING);
-    default:                  return "";
-    }
+    if (id == PET_VOICE_NONE || id >= PET_VOICE_COUNT) return "";
+    return i18n_str(character_active()->pet_voices[id]);
 }
 
 static const char *anim_name_str(pet_anim_t a) {
@@ -262,7 +249,7 @@ static void pets_enter(lv_obj_t *viewport) {
     lv_obj_align(hdr, LV_ALIGN_TOP_MID, 0, 4);
 
     lv_obj_t *name_lbl = lv_label_create(hdr);
-    lv_label_set_text(name_lbl, i18n_str(STR_PET_ROSMON));
+    lv_label_set_text(name_lbl, i18n_str(character_active()->name_id));
     lv_obj_set_style_text_font(name_lbl, &font_sarasa_14, 0);
     lv_obj_set_style_text_color(name_lbl, ui_text_color(), 0);
     lv_obj_align(name_lbl, LV_ALIGN_TOP_LEFT, 2, -2);
